@@ -13,10 +13,25 @@ export async function render(el) {
       <div class="acoes"><button class="btn" id="imp">🖨 Imprimir</button></div></div>
     <div class="filtros"><label class="campo">Data de produção<input type="date" id="dia" value="${h(dia)}"></label></div>
     <div id="corpo"><div class="vazio">Carregando…</div></div>`;
-  el.querySelector('#dia').onchange = (e) => { dia = e.target.value || hojeISO(); render(el); };
+  // não redesenha a tela inteira ao digitar (perdia o foco no meio da data); só recarrega o conteúdo
+  let tmr;
+  el.querySelector('#dia').addEventListener('input', (e) => {
+    clearTimeout(tmr);
+    const v = e.target.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '2020-01-01') return;
+    tmr = setTimeout(() => { dia = v; carregar(el); }, 700);
+  });
+  await carregar(el);
+}
+
+let seq = 0;
+async function carregar(el) {
+  const meu = ++seq;
+  el.querySelector('#corpo').innerHTML = '<div class="vazio">Carregando…</div>';
 
   const [{ data: linhas, error }, { data: ops }] = await Promise.all([
     db.rpc('relatorio_travete', { p_data: dia }), db.rpc('relatorio_travete_operadores', { p_data: dia })]);
+  if (meu !== seq) return;
   if (error) { el.querySelector('#corpo').innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
   const lista = (linhas || []).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true })
     || String(a.cor).localeCompare(String(b.cor), 'pt-BR') || (a.tamanho_ordem ?? 99) - (b.tamanho_ordem ?? 99));
