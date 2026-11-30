@@ -15,7 +15,7 @@ export async function render(el, rota) {
   const apont = soApontador();
   // Histórico (tela própria no menu, abaixo de Apontador)
   if (rota && rota.hash === '#/apontamentos') {
-    el.innerHTML = `<div class="cab"><div><h1>Histórico de apontamentos</h1><p>${apont ? 'Os apontamentos que você lançou.' : 'Todos os lançamentos do apontador, com meta e eficiência.'}</p></div></div><div id="alvo"></div>`;
+    el.innerHTML = `<div class="cab"><div><h1>Histórico de apontamentos</h1><p>${apont ? 'Todos os apontamentos, inclusive o histórico do AppSheet.' : 'Todos os lançamentos do apontador, com meta e eficiência.'}</p></div></div><div id="alvo"></div>`;
     return lista(el.querySelector('#alvo'), el);
   }
   if (!['folha', 'hoje', 'indicador', 'mensal'].includes(aba) || (apont && !['folha', 'hoje'].includes(aba))) aba = 'folha';
@@ -141,15 +141,17 @@ async function folha(alvo, el) {
 }
 
 // ---------------- Lançados no dia, agrupados por operador ----------------
-let fDia = hojeISO();
 async function lancadosDia(alvo, el) {
+  const fDia = hojeISO();
   const apont = soApontador();
   const dados = await ler(db.from('v_apontamentos_hora').select('*').eq('data', fDia).order('operador').order('inicio').limit(3000));
   const grupos = new Map();
   dados.forEach(a => { if (!grupos.has(a.operador)) grupos.set(a.operador, []); grupos.get(a.operador).push(a); });
   alvo.innerHTML = `
-    <div class="filtros"><label class="campo">Dia<input type="date" id="fdia" value="${fDia}" max="${hojeISO()}"></label></div>
-    <p class="muted peq">${num(dados.length)} lançamento(s) · ${num(dados.reduce((s, a) => s + a.realizado, 0))} peças · ${grupos.size} operador(es)</p>
+    <div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline"><div><span class="muted peq">Data</span><div class="forte" style="font-size:1.2rem">${data(fDia)}</div></div>
+      <div><span class="muted peq">Linhas lançadas</span><div class="forte" style="font-size:1.2rem">${num(dados.length)}</div></div>
+      <div><span class="muted peq">Peças</span><div class="forte" style="font-size:1.2rem">${num(dados.reduce((s, a) => s + a.realizado, 0))}</div></div>
+      <div><span class="muted peq">Operadores</span><div class="forte" style="font-size:1.2rem">${grupos.size}</div></div></div>
     ${[...grupos.entries()].map(([op, ls]) => `
       <h2 style="margin-top:14px">${h(op)} <span class="muted peq">${num(ls.reduce((s, a) => s + a.realizado, 0))} peças · ${ls.length} lançamento(s)</span></h2>
       <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Peças</th>${apont ? '' : '<th class="n">Meta</th><th class="n">Efic.</th>'}</tr></thead>
@@ -157,7 +159,6 @@ async function lancadosDia(alvo, el) {
         <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td>
         ${apont ? '' : `<td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${a.eficiencia != null ? chip(num(a.eficiencia * 100, 1) + '%', a.eficiencia >= 1 ? 'ok' : a.eficiencia >= 0.8 ? 'alerta' : 'erro') : ''}</td>`}</tr>`).join('')}</tbody></table></div>`).join('')
       || '<div class="vazio">Nenhum lançamento neste dia.</div>'}`;
-  alvo.querySelector('#fdia').onchange = (e) => { fDia = e.target.value; lancadosDia(alvo, el); };
 }
 
 // ---------------- Lançar ----------------
