@@ -268,3 +268,6 @@ table.ret-lote tr.rl-qtd td, table.ret-lote tr.rl-qtd th { border-top: 2px solid
 #impressao .rel-dia th:nth-child(3),#impressao .rel-dia td:nth-child(3){width:12%;text-align:right}
 #impressao .rel-dia h2{break-after:avoid;page-break-after:avoid}
 #impressao .rel-dia tr{break-inside:avoid;page-break-inside:avoid}
+#impressao .rel-dia table.rel-ops th:nth-child(1),#impressao .rel-dia table.rel-ops td:nth-child(1){width:30%}
+#impressao .rel-dia table.rel-ops th:nth-child(2),#impressao .rel-dia table.rel-ops td:nth-child(2){width:10%;text-align:right}
+#impressao .rel-dia table.rel-ops th:nth-child(3),#impressao .rel-dia table.rel-ops td:nth-child(3){width:8%;text-align:right}

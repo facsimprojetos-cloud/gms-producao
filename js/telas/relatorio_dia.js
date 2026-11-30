@@ -15,7 +15,8 @@ export async function render(el) {
     <div id="corpo"><div class="vazio">Carregando…</div></div>`;
   el.querySelector('#dia').onchange = (e) => { dia = e.target.value || hojeISO(); render(el); };
 
-  const { data: linhas, error } = await db.rpc('relatorio_travete', { p_data: dia });
+  const [{ data: linhas, error }, { data: ops }] = await Promise.all([
+    db.rpc('relatorio_travete', { p_data: dia }), db.rpc('relatorio_travete_operadores', { p_data: dia })]);
   if (error) { el.querySelector('#corpo').innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
   const lista = (linhas || []).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true })
     || String(a.cor).localeCompare(String(b.cor), 'pt-BR') || (a.tamanho_ordem ?? 99) - (b.tamanho_ordem ?? 99));
@@ -43,7 +44,13 @@ export async function render(el) {
       ${tConj ? `<div><span class="muted peq">Conjuntos</span><div class="forte" style="font-size:1.2rem">${num(tConj)}</div></div>
       <div><span class="muted peq">Peças avulsas</span><div class="forte" style="font-size:1.2rem">${num(total - tConj)}</div></div>` : ''}
       <div><span class="muted peq">Produtos</span><div class="forte" style="font-size:1.2rem">${prods.size}</div></div>
-      <div><span class="muted peq">Variações</span><div class="forte" style="font-size:1.2rem">${lista.length}</div></div></div>`;
+      <div><span class="muted peq">Variações</span><div class="forte" style="font-size:1.2rem">${lista.length}</div></div>
+      <div><span class="muted peq">Operadores na travete</span><div class="forte" style="font-size:1.2rem">${(ops || []).length}</div></div></div>
+    ${(ops || []).length ? `<h2 style="margin-top:14px">Travete por operador <span class="muted peq">peças lançadas, cada parte do conjunto conta separada</span></h2>
+    <div class="tabela-wrap"><table class="rel-ops"><thead><tr><th>Operador</th><th class="n">Peças</th><th class="n">Linhas</th><th>Por processo</th></tr></thead>
+    <tbody>${ops.map(o => `<tr><td>${h(o.operador)}</td><td class="n forte">${num(o.pecas)}</td><td class="n">${num(o.linhas)}</td>
+      <td class="peq">${h(Object.entries(o.partes).map(([p, q]) => `${p.toLowerCase()}: ${num(q)}`).join(' · '))}</td></tr>`).join('')}
+      <tr class="grupo"><td>Total</td><td class="n forte">${num(ops.reduce((a, o) => a + o.pecas, 0))}</td><td class="n">${num(ops.reduce((a, o) => a + o.linhas, 0))}</td><td></td></tr></tbody></table></div>` : ''}`;
 
   el.querySelector('#corpo').innerHTML = lista.length ? resumo + tabela(false) : `<div class="vazio">Nada lançado na travete em ${data(dia)}.</div>`;
   el.querySelector('#imp').onclick = () => {
