@@ -74,11 +74,22 @@ export async function render(el) {
         <td class="n">${num(es.reduce((a, e) => a + e.qtd, 0))}</td><td class="n">${num(es.reduce((a, e) => a + e.qtd - e.saldo, 0))}</td><td class="n forte">${num(es.reduce((a, e) => a + e.saldo, 0))}</td>
         <td class="peq">${data(x.remessa_data)} → ${data(x.previsao)}</td><td>${piorPrazo(es)}</td>
         <td><div class="acoes"><button class="btn peq" data-abrir="${h(k)}">${aberto ? '▾ Fechar' : '▸ Variações'}</button>
-          ${pode && abertos.length ? `<button class="btn pri peq" data-retlote="${h(k)}">Retorno do lote</button>` : ''}</div></td></tr>
-        ${aberto ? es.map(linhaVar).join('') : ''}`; }).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Nada por aqui.</div>';
+          ${pode && abertos.length ? `<button class="btn pri peq" data-retlote="${h(k)}">Retorno do lote</button>` : ''}
+          ${pode && abertos.length ? `<button class="btn peq" data-enclote="${h(k)}">Encerrar lote</button>` : ''}</div></td></tr>
+        ${aberto ? `<tr class="var-cab"><th></th><th>Sublote</th><th>Cor</th><th>Tam.</th><th class="n">Enviado</th><th class="n">Retornado</th><th class="n">Saldo</th><th colspan="2">Ocorrência</th><th></th></tr>` + es.map(linhaVar).join('') : ''}`; }).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Nada por aqui.</div>';
   const lotesPorChave = new Map(); grupos.forEach(g => g.forEach((es, k) => lotesPorChave.set(k, es)));
   el.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => { const k = b.dataset.abrir; abertosFac.has(k) ? abertosFac.delete(k) : abertosFac.add(k); render(el); });
   el.querySelectorAll('[data-retlote]').forEach(b => b.onclick = () => retornoLote(lotesPorChave.get(b.dataset.retlote).filter(e => !e.data_retorno && e.saldo > 0), () => render(el)));
+
+  el.querySelectorAll('[data-enclote]').forEach(b => b.onclick = async () => {
+    const es = lotesPorChave.get(b.dataset.enclote).filter(e => !e.data_retorno), falta = es.reduce((a, e) => a + Math.max(0, e.saldo), 0);
+    const m = await pedirTexto(`Encerrar lote ${loteDe(es[0])} — ${es[0].faccao}`,
+      `Encerra as <b>${es.length}</b> variação(ões) em aberto deste lote de uma vez. ${falta ? `Ficam <b>${num(falta)}</b> peças como não devolvidas (não entram no pagamento).` : ''} Informe o motivo:`, { botao: 'Encerrar lote' });
+    if (!m) return;
+    let ok = 0;
+    for (const e of es) if (await chamar(db, 'finalizar_envio', { p_envio_id: e.id, p_motivo: m })) ok++;
+    toast(`${ok} de ${es.length} variação(ões) encerrada(s).`, ok === es.length ? 'ok' : 'erro'); render(el);
+  });
 
   const acha = (id) => filtrada.find(x => x.id === id);
   el.querySelectorAll('[data-ret]').forEach(b => b.onclick = () => formRetorno(acha(b.dataset.ret), cad, () => render(el)));
