@@ -259,3 +259,12 @@ table.ret-lote tr.rl-qtd td, table.ret-lote tr.rl-qtd th { border-top: 2px solid
 .rl-cel.erro { background: #fde2e2; }
 .rl-in { display: flex; flex-direction: column; align-items: center; font-size: 10px; color: #667; }
 .rl-in input { width: 54px; text-align: center; padding: 4px; }
+@page relatorio{size:A4;margin:12mm 12mm 14mm}
+#impressao .rel-dia{page:relatorio}
+#impressao .rel-dia .tabela-wrap{border:0;box-shadow:none;border-radius:0;overflow:visible}
+#impressao .rel-dia table{table-layout:fixed}
+#impressao .rel-dia th:nth-child(1),#impressao .rel-dia td:nth-child(1){width:28%}
+#impressao .rel-dia th:nth-child(2),#impressao .rel-dia td:nth-child(2){width:10%}
+#impressao .rel-dia th:nth-child(3),#impressao .rel-dia td:nth-child(3){width:12%;text-align:right}
+#impressao .rel-dia h2{break-after:avoid;page-break-after:avoid}
+#impressao .rel-dia tr{break-inside:avoid;page-break-inside:avoid}
