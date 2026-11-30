@@ -153,33 +153,59 @@ async function historico(e, depois) {
 
 // Retorno do lote inteiro: uma linha por variação (boas / consertos / defeito), mesmo próximo processo e data
 function retornoLote(es, depois) {
-  es.sort((a, b) => (a.tamanho_ordem ?? 0) - (b.tamanho_ordem ?? 0) || String(a.cor).localeCompare(String(b.cor)));
+  // grade cor × tamanho: para cada cor, uma linha com o pendente e outra com boa / conserto / defeito por tamanho
   const lote = String(es[0].lote || '').replace(/\.\d+$/, '');
+  const tams = [...new Map(es.map(e => [e.tamanho, e.tamanho_ordem ?? 0])).entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const cores = [...new Set(es.map(e => e.cor))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+  const cel = new Map(); // cor|tam -> envios
+  es.forEach(e => { const k = e.cor + '|' + e.tamanho; if (!cel.has(k)) cel.set(k, []); cel.get(k).push(e); });
+  const pend = (k) => (cel.get(k) || []).reduce((a, e) => a + e.saldo, 0);
+  const inp = (k, c, rot) => `<label class="rl-in"><span>${rot}</span><input class="inp num" type="number" min="0" inputmode="numeric" data-k="${h(k)}" data-c="${c}" placeholder="0"></label>`;
   modal({ titulo: `Retorno do lote ${lote} — ${es[0].faccao}`, largo: true,
-    corpo: `<p class="muted peq">Já vem preenchido com tudo pendente como peças boas. Ajuste consertos (voltam para a facção, pagos junto com o lote) e defeito (a descontar). Linha com tudo zerado não é registrada.</p>
-      <div class="tabela-wrap"><table><thead><tr><th>Cor</th><th>Tam.</th><th class="n">Pendente</th><th class="n">Boas</th><th class="n">Consertos</th><th class="n">Defeito</th></tr></thead>
-      <tbody>${es.map(e => `<tr data-id="${e.id}" data-pend="${e.saldo}"><td>${h(e.cor)}</td><td>${h(e.tamanho)}</td><td class="n">${num(e.saldo)}</td>
-        <td class="n"><input class="inp num" type="number" min="0" max="${e.saldo}" data-c="boas" value="${e.saldo}"></td>
-        <td class="n"><input class="inp num" type="number" min="0" max="${e.saldo}" data-c="cons" value="0"></td>
-        <td class="n"><input class="inp num" type="number" min="0" max="${e.saldo}" data-c="def" value="0"></td></tr>`).join('')}</tbody>
-      <tfoot><tr class="grupo"><td colspan="3">Total</td><td class="n" id="tb"></td><td class="n" id="tc"></td><td class="n" id="td"></td></tr></tfoot></table></div>
+    corpo: `<p class="muted peq">Digite em cada cor e tamanho quantas voltaram <b>boas</b>, quantas em <b>conserto</b> (voltam para a facção, pagas junto com o lote) e com <b>defeito</b> (a descontar). Em branco = 0.</p>
+      <div class="acoes" style="margin-bottom:8px"><button class="btn peq" id="tudoboa">Preencher tudo como peça boa</button><button class="btn peq" id="limpa">Limpar</button></div>
+      <div class="tabela-wrap"><table class="ret-lote"><thead><tr><th></th>${tams.map(t => `<th class="c">${h(t)}</th>`).join('')}<th class="c">Total</th></tr></thead>
+      <tbody>${cores.map(cor => `
+        <tr class="rl-qtd"><th>Pendente ${h(cor)}</th>${tams.map(t => { const k = cor + '|' + t; return `<td class="c forte">${cel.has(k) ? num(pend(k)) : '—'}</td>`; }).join('')}
+          <td class="c forte">${num(tams.reduce((a, t) => a + pend(cor + '|' + t), 0))}</td></tr>
+        <tr class="rl-ret"><th>Retorno ${h(cor)}</th>${tams.map(t => { const k = cor + '|' + t; return `<td>${cel.has(k) && pend(k) > 0 ? `<div class="rl-cel" data-cel="${h(k)}">${inp(k, 'b', 'Boa')}${inp(k, 'c', 'Cons.')}${inp(k, 'd', 'Def.')}</div>` : ''}</td>`; }).join('')}
+          <td class="c peq" data-totcor="${h(cor)}"></td></tr>`).join('')}</tbody></table></div>
+      <p class="peq" id="rl-tot" style="margin-top:6px"></p>
       <div class="grade g3" style="margin-top:10px">
         <label class="campo">Próximo processo<select id="prox">${PROXIMOS.map(k => `<option value="${k}">${DESTINOS[k]}</option>`).join('')}</select></label>
         <label class="campo">Data do retorno<input type="date" id="dt" value="${hojeISO()}" max="${hojeISO()}"></label>
         <label class="campo">Observação<input id="obs"></label></div>`,
     aoAbrir: (m) => {
-      const tot = () => ['boas', 'cons', 'def'].forEach((c, i) => { m.querySelector(['#tb', '#tc', '#td'][i]).textContent = num([...m.querySelectorAll(`[data-c=${c}]`)].reduce((a, x) => a + (+x.value || 0), 0)); });
+      const v = (k, c) => +(m.querySelector(`[data-k="${CSS.escape(k)}"][data-c=${c}]`)?.value) || 0;
+      const tot = () => {
+        let tb = 0, tc = 0, td = 0;
+        m.querySelectorAll('[data-cel]').forEach(d => { const k = d.dataset.cel, s = v(k, 'b') + v(k, 'c') + v(k, 'd'); tb += v(k, 'b'); tc += v(k, 'c'); td += v(k, 'd'); d.classList.toggle('erro', s > pend(k)); });
+        cores.forEach(cor => { const x = tams.reduce((a, t) => { const k = cor + '|' + t; return a + v(k, 'b') + v(k, 'c') + v(k, 'd'); }, 0); const c = m.querySelector(`[data-totcor="${CSS.escape(cor)}"]`); if (c) c.textContent = x ? num(x) : ''; });
+        m.querySelector('#rl-tot').innerHTML = `Boas <b>${num(tb)}</b> · Consertos <b>${num(tc)}</b> · Defeito <b>${num(td)}</b> · Total <b>${num(tb + tc + td)}</b> de ${num(es.reduce((a, e) => a + e.saldo, 0))} pendentes`;
+      };
       m.addEventListener('input', tot); tot();
+      m.querySelector('#tudoboa').onclick = () => { m.querySelectorAll('[data-c=b]').forEach(i => { i.value = pend(i.dataset.k); }); m.querySelectorAll('[data-c=c],[data-c=d]').forEach(i => { i.value = ''; }); tot(); };
+      m.querySelector('#limpa').onclick = () => { m.querySelectorAll('[data-c]').forEach(i => { i.value = ''; }); tot(); };
+      m.querySelector('[data-c=b]')?.focus();
     },
     botoes: [{ texto: 'Cancelar' }, { texto: 'Registrar retorno', classe: 'pri', acao: async (m) => {
-      const linhas = [...m.querySelectorAll('tbody tr')].map(tr => ({ id: tr.dataset.id, pend: +tr.dataset.pend, b: +tr.querySelector('[data-c=boas]').value || 0, c: +tr.querySelector('[data-c=cons]').value || 0, d: +tr.querySelector('[data-c=def]').value || 0 }));
-      const ruim = linhas.find(l => l.b < 0 || l.c < 0 || l.d < 0 || l.b + l.c + l.d > l.pend);
-      if (ruim) { toast('Em alguma linha boas + consertos + defeito passou do pendente.', 'erro'); return false; }
-      const validas = linhas.filter(l => l.b + l.c + l.d > 0);
-      if (!validas.length) { toast('Nada para registrar.', 'erro'); return false; }
+      const v = (k, c) => Math.max(0, +(m.querySelector(`[data-k="${CSS.escape(k)}"][data-c=${c}]`)?.value) || 0);
+      const regs = [];
+      for (const [k, envs] of cel) {
+        let b = v(k, 'b'), c = v(k, 'c'), d = v(k, 'd');
+        if (b + c + d === 0) continue;
+        if (b + c + d > pend(k)) { toast(`${k.replace('|', ' ')}: boa + conserto + defeito passou do pendente (${pend(k)}).`, 'erro'); return false; }
+        // distribui pelas variações (normalmente só uma por cor/tamanho)
+        for (const e of envs.filter(e => e.saldo > 0)) {
+          let livre = e.saldo; const tb = Math.min(b, livre); livre -= tb; const tc = Math.min(c, livre); livre -= tc; const tdd = Math.min(d, livre);
+          b -= tb; c -= tc; d -= tdd;
+          if (tb + tc + tdd > 0) regs.push({ id: e.id, b: tb, c: tc, d: tdd });
+        }
+      }
+      if (!regs.length) { toast('Nada para registrar.', 'erro'); return false; }
       const prox = m.querySelector('#prox').value, dt = m.querySelector('#dt').value || null, obs = m.querySelector('#obs').value || null;
       let ok = 0;
-      for (const l of validas) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, p_proximo: prox, p_data: dt, p_obs: obs })) ok++; else break; }
-      toast(`Retorno registrado em ${ok} de ${validas.length} variação(ões).`, ok === validas.length ? 'ok' : 'erro'); depois();
+      for (const l of regs) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, p_proximo: prox, p_data: dt, p_obs: obs })) ok++; else break; }
+      toast(`Retorno registrado em ${ok} de ${regs.length} variação(ões).`, ok === regs.length ? 'ok' : 'erro'); depois();
     } }] });
 }

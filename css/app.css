@@ -250,3 +250,12 @@ tr.var-cab th { font-size: 11px; background: #f6f7f6; color: var(--muted, #667);
 #impressao .rel-dia th, #impressao .rel-dia td { border-bottom: 1px solid #ccc; padding: 3px 6px; text-align: left; }
 #impressao .rel-dia .n { text-align: right; }
 #impressao .rel-dia .card { border: 1px solid #999; padding: 6px 10px; margin-bottom: 6px; }
+table.ret-lote th, table.ret-lote td { vertical-align: middle; }
+table.ret-lote .c { text-align: center; }
+table.ret-lote tbody th { text-align: left; white-space: nowrap; font-size: 12px; }
+table.ret-lote tr.rl-qtd { background: #f6f7f6; }
+table.ret-lote tr.rl-qtd td, table.ret-lote tr.rl-qtd th { border-top: 2px solid #d9ddda; }
+.rl-cel { display: flex; gap: 4px; justify-content: center; padding: 2px; border-radius: 6px; }
+.rl-cel.erro { background: #fde2e2; }
+.rl-in { display: flex; flex-direction: column; align-items: center; font-size: 10px; color: #667; }
+.rl-in input { width: 54px; text-align: center; padding: 4px; }
