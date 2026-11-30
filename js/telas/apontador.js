@@ -261,7 +261,7 @@ async function lancar(alvo, el, edicao = null) {
 function tabelaSimples(lista, comData = false) {
   return `<div class="tabela-wrap"><table><thead><tr>${comData ? '<th>Data</th>' : ''}<th>Hora</th><th>Operador</th><th>Produto</th><th>Função</th><th>Cor</th><th>Tam.</th><th>Lote</th><th>Início–fim</th><th class="n">Peças</th></tr></thead>
     <tbody>${lista.map(a => `<tr>${comData ? `<td>${data(a.data)}</td>` : ''}<td>${h((a.hora || '').slice(0, 5))}</td><td>${h(a.operador)}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
-      <td>${h(a.lote || '')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td class="n forte">${num(a.realizado)}</td></tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum lançamento hoje.</td></tr>'}</tbody></table></div>`;
+      <td>${h(a.lote || '')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td class="n forte">${num(a.realizado)}</td></tr>`).join('') || `<tr><td colspan="${comData ? 10 : 9}" class="vazio">${comData ? 'Nenhum lançamento no período.' : 'Nenhum lançamento hoje.'}</td></tr>`}</tbody></table></div>`;
 }
 
 // ---------------- Lista ----------------
