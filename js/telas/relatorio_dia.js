@@ -31,10 +31,10 @@ export async function render(el) {
     const x = ls[0], conj = ls.some(l => l.conjunto), sub = ls.reduce((s, l) => s + l.total, 0);
     return `
     <h2 style="margin-top:14px">${h(x.codigo ? x.codigo + ' | ' : '')}${h(x.produto)} <span class="muted peq">${num(sub)} ${conj ? 'conjunto(s)' : 'peça(s)'}</span></h2>
-    <div class="tabela-wrap"><table><thead><tr><th>Cor</th><th>Tam.</th><th class="n">${conj ? 'Conjuntos' : 'Peças'}</th>${conj ? '<th>Partes travetadas</th><th>Sobra (parte sem par)</th>' : ''}</tr></thead>
+    <div class="tabela-wrap"><table><thead><tr><th>Cor</th><th>Tam.</th><th class="n">${conj ? 'Conjuntos' : 'Peças'}</th>${conj ? '<th>Partes travetadas</th><th>Sobra (parte sem par)</th>' : imp ? '<th></th>' : ''}</tr></thead>
     <tbody>${ls.map(l => `<tr><td>${h(l.cor || '—')}</td><td>${h(l.tamanho || '—')}</td><td class="n forte">${num(l.total)}</td>
-      ${conj ? `<td class="peq">${h(partesTxt(l))}</td><td class="peq">${sobra(l) ? (imp ? h(sobra(l)) : `<span class="chip alerta">${h(sobra(l))}</span>`) : ''}</td>` : ''}</tr>`).join('')}
-      <tr class="grupo"><td colspan="2">Total</td><td class="n forte">${num(sub)}</td>${conj ? '<td colspan="2"></td>' : ''}</tr></tbody></table></div>`;
+      ${conj ? `<td class="peq">${h(partesTxt(l))}</td><td class="peq">${sobra(l) ? (imp ? h(sobra(l)) : `<span class="chip alerta">${h(sobra(l))}</span>`) : ''}</td>` : imp ? '<td></td>' : ''}</tr>`).join('')}
+      <tr class="grupo"><td colspan="2">Total</td><td class="n forte">${num(sub)}</td>${conj ? '<td colspan="2"></td>' : imp ? '<td></td>' : ''}</tr></tbody></table></div>`;
   }).join('');
 
   const resumo = `<div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline">
