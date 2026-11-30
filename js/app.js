@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, SCHEMA, EMPRESA } from './config.js';
 // Versão publicada: muda a cada atualização para o navegador não usar telas antigas do cache
-const VERSAO = '202611231900'; // atualizar a cada publicação
+const VERSAO = '202611300930'; // atualizar a cada publicação
 import { h, toast } from './util.js';
 import { ativarBusca } from './busca.js';
 
@@ -12,6 +12,8 @@ export const db = createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 export const ctx = { usuario: null, perfis: [], nome: '', email: '' };
 
+// login "apontador": só a tela de lançar apontamento (sem eficiência, indicador ou outras telas)
+export function soApontador() { return ctx.perfis.length === 1 && ctx.perfis[0] === 'apontador'; }
 export function tem(perfil) {
   return ctx.perfis.includes('admin') || ctx.perfis.includes(perfil);
 }
@@ -49,7 +51,7 @@ async function carregarModulo(nome) {
 
 function montarLayout() {
   const app = document.getElementById('app');
-  const itens = ROTAS.filter(r => !r.perfil || tem(r.perfil)).map(r => r.grupo
+  const itens = ROTAS.filter(r => soApontador() ? r.hash === '#/apontador' : (!r.perfil || tem(r.perfil))).map(r => r.grupo
     ? `<div class="grupo">${h(r.grupo)}</div>`
     : `<a href="${r.hash}" data-hash="${r.hash}"><span class="ico">${r.ico}</span>${h(r.nome)}</a>`).join('');
   app.innerHTML = `
@@ -81,6 +83,7 @@ function montarLayout() {
 
 let navSeq = 0;
 async function navegar() {
+  if (soApontador() && !(location.hash || '').startsWith('#/apontador')) { location.hash = '#/apontador'; return; }
   const hash = location.hash || '#/painel';
   const rota = ROTAS.find(r => r.hash && hash.startsWith(r.hash)) || ROTAS[1];
   document.querySelectorAll('.menu a').forEach(a => a.classList.toggle('ativo', a.dataset.hash === rota.hash));
@@ -108,7 +111,7 @@ function telaLogin(msg = '', tipo = 'erro') {
       <div class="sub">Gestão de Produção</div>
       ${msg ? `<div class="${tipo}-box">${h(msg)}</div>` : ''}
       <form id="f-login" class="grade">
-        <label class="campo">E-mail<input type="email" name="email" required autocomplete="username"></label>
+        <label class="campo">E-mail ou usuário<input type="text" name="email" required autocomplete="username" autocapitalize="none"></label>
         <label class="campo">Senha<input type="password" name="senha" required minlength="6" autocomplete="current-password"></label>
         <button class="btn pri" type="submit">Entrar</button>
         <button class="btn" type="button" id="criar">Criar conta</button>
@@ -118,7 +121,8 @@ function telaLogin(msg = '', tipo = 'erro') {
   const f = document.getElementById('f-login');
   f.onsubmit = async (ev) => {
     ev.preventDefault();
-    const { email, senha } = Object.fromEntries(new FormData(f));
+    let { email, senha } = Object.fromEntries(new FormData(f));
+    email = String(email).trim().toLowerCase(); if (!email.includes('@')) email += '@gms.app'; // usuário (ex.: apontador) vira apontador@gms.app
     const { error } = await db.auth.signInWithPassword({ email, password: senha });
     if (error) telaLogin(traduzErroAuth(error.message));
   };

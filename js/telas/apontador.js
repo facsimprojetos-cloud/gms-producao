@@ -1,4 +1,4 @@
-import { db, tem } from '../app.js';
+import { db, tem, soApontador } from '../app.js';
 import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto, distintos, filtroSel, contem } from '../util.js';
 
 // Apontador por hora (substitui o APONTADOR GMS do AppSheet).
@@ -12,6 +12,11 @@ let mes = hojeISO().slice(0, 7);
 let ultimo = {}; // mantém operador/produto/lote entre lançamentos seguidos
 
 export async function render(el) {
+  if (soApontador()) {
+    // login do apontador: só lançar; sem meta, eficiência, saldo, indicador ou mensal
+    el.innerHTML = `<div class="cab"><div><h1>Apontamento</h1><p>Lance a produção da hora: operador, produto, função, início, fim e quantidade.</p></div></div><div id="alvo"></div>`;
+    return lancar(el.querySelector('#alvo'), el);
+  }
   el.innerHTML = `
     <div class="cab"><div><h1>Apontador</h1><p>Produção por hora: operador, produto, função, início e fim. Meta e eficiência são calculadas como na planilha.</p></div></div>
     <div class="abas">
@@ -83,7 +88,7 @@ async function lancar(alvo, el, edicao = null) {
     const funcs = roteiro.filter(r => r.produto_id === pid).map(r => ({ ...r, nome: (cad.processos.find(p => p.id === r.processo_id) || {}).nome || '?' }));
     const outras = cad.processos.filter(p => p.ativo !== false && !funcs.some(x => x.processo_id === p.id));
     selFunc.innerHTML = '<option value="">Selecione…</option>' +
-      (funcs.length ? `<optgroup label="Roteiro do produto">${funcs.map(x => `<option value="${x.processo_id}" ${String(x.processo_id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(x.nome)}${x.meta_hora ? ` · ${x.meta_hora}/h` : ' · sem meta'}</option>`).join('')}</optgroup>` : '') +
+      (funcs.length ? `<optgroup label="Roteiro do produto">${funcs.map(x => `<option value="${x.processo_id}" ${String(x.processo_id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(x.nome)}${soApontador() ? '' : x.meta_hora ? ` · ${x.meta_hora}/h` : ' · sem meta'}</option>`).join('')}</optgroup>` : '') +
       `<optgroup label="Outras funções">${outras.map(p => `<option value="${p.id}" ${String(p.id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(p.nome)}</option>`).join('')}</optgroup>`;
   };
   const previa = () => {
@@ -98,6 +103,7 @@ async function lancar(alvo, el, edicao = null) {
     const metaH = r?.meta_hora;
     const meta = metaH ? Math.round(metaH * tempo / 60) : 0;
     const real = Number(o.realizado || 0);
+    if (soApontador()) { alvo.querySelector('#previa').innerHTML = `Tempo ${tempo} min`; return; }
     alvo.querySelector('#previa').innerHTML = metaH
       ? `Tempo ${tempo} min · meta da hora <b>${meta}</b> (${metaH}/h) · eficiência <b>${meta ? num(real / meta * 100, 2) : '—'}%</b> · saldo ${num(real - meta)}`
       : `Tempo ${tempo} min · <span class="alerta">esta função não tem meta cadastrada para o produto; a eficiência fica em branco.</span>`;
@@ -114,6 +120,7 @@ async function lancar(alvo, el, edicao = null) {
       p_cor_id: o.cor ? +o.cor : null, p_tamanho_id: o.tamanho ? +o.tamanho : null, p_processo_id: +o.funcao, p_lote: o.lote || null,
       p_inicio: o.inicio, p_fim: o.fim, p_realizado: +o.realizado, p_obs: o.obs || null });
     if (!r) return;
+    if (soApontador()) toast(`Lançado: ${num(+o.realizado)} peça(s).${r.pronto_criado ? ' Enviado para Peças prontas.' : ''}`, 'ok'); else
     toast(`Lançado: meta ${r.meta}, eficiência ${r.eficiencia != null ? num(r.eficiencia * 100, 2) + '%' : '—'}${r.pronto_criado ? ' · enviado para Peças prontas' : ''}`, 'ok');
     if (edicao) { aba = 'lista'; return render(el); }
     ultimo = { data: o.data, hora: o.hora, operador: o.operador, produto: o.produto, funcao: o.funcao, lote: o.lote, cor: o.cor, tamanho: o.tamanho, inicio: o.fim };
@@ -121,8 +128,15 @@ async function lancar(alvo, el, edicao = null) {
   };
   if (!edicao) {
     const hoje = await ler(db.from('v_apontamentos_hora').select('*').eq('data', hojeISO()).order('criado_em', { ascending: false }).limit(200));
-    alvo.querySelector('#hoje').innerHTML = tabela(hoje, false);
+    alvo.querySelector('#hoje').innerHTML = soApontador() ? tabelaSimples(hoje) : tabela(hoje, false);
   }
+}
+
+// lançamentos do dia para o login do apontador (sem meta e eficiência)
+function tabelaSimples(lista) {
+  return `<div class="tabela-wrap"><table><thead><tr><th>Hora</th><th>Operador</th><th>Produto</th><th>Função</th><th>Cor</th><th>Tam.</th><th>Lote</th><th>Início–fim</th><th class="n">Peças</th></tr></thead>
+    <tbody>${lista.map(a => `<tr><td>${h((a.hora || '').slice(0, 5))}</td><td>${h(a.operador)}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
+      <td>${h(a.lote || '')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td class="n forte">${num(a.realizado)}</td></tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum lançamento hoje.</td></tr>'}</tbody></table></div>`;
 }
 
 // ---------------- Lista ----------------

@@ -6,6 +6,7 @@ const PERFIS = [
   ['comercial', 'Comercial (pedidos e clientes)'], ['corte', 'Corte'], ['faccao', 'Facção / envios / retornos / consertos'],
   ['producao', 'Produção interna (apontamentos)'], ['estamparia', 'Estamparia'], ['qualidade', 'Finalização e inspeção'],
   ['estoque', 'Estoque e expedição'], ['financeiro', 'Financeiro (fechamento)'],
+  ['apontador', 'Apontador (só lança apontamento; sem eficiência e sem outras telas — use sozinho)'],
 ];
 
 export async function render(el) {
