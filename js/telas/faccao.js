@@ -8,9 +8,15 @@ const abertosFac = new Set(); // lotes abertos (lote|romaneio)
 export async function render(el) {
   const pode = tem('faccao'), sup = tem('supervisor');
   const cad = await cadastros(db);
-  let q = db.from('v_envios').select('*').eq('interna', false).limit(600);
-  q = aba === 'aberto' ? q.is('data_retorno', null).order('previsao') : q.not('data_retorno', 'is', null).order('data_retorno', { ascending: false });
-  const lista = (await ler(q)).map(x => ({ ...x, produto: cad.produtos.find(p => p.id === x.produto_id)?.nome || x.produto }));
+  // em aberto: carrega tudo, em páginas de 1000 (o Supabase devolve no máximo 1000 por vez)
+  let bruta = [];
+  if (aba === 'aberto') {
+    for (let de = 0; ; de += 1000) {
+      const pg = await ler(db.from('v_envios').select('*').eq('interna', false).is('data_retorno', null).order('previsao').order('id').range(de, de + 999));
+      bruta = bruta.concat(pg); if (pg.length < 1000) break;
+    }
+  } else bruta = await ler(db.from('v_envios').select('*').eq('interna', false).not('data_retorno', 'is', null).order('data_retorno', { ascending: false }).limit(800));
+  const lista = bruta.map(x => ({ ...x, produto: cad.produtos.find(p => p.id === x.produto_id)?.nome || x.produto }));
   const filtrada = lista.filter(x => (!fFac || String(x.faccao_id) === fFac) && (!fAtraso || x.atraso === fAtraso) && (!fProd || x.produto === fProd)
     && contem(x, ['lote', 'produto', 'cor', 'tamanho', 'faccao'], busca));
 

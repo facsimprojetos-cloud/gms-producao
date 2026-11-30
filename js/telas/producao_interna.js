@@ -9,7 +9,7 @@ let busca = '';
 export async function render(el) {
   const cad = await cadastros(db);
   const pode = tem('producao') || tem('supervisor');
-  const linhas = (await ler(db.from('v_producao_interna').select('*').order('desde').limit(2000)))
+  const linhas = (await (async () => { let t = []; for (let de = 0; ; de += 1000) { const pg = await ler(db.from('v_producao_interna').select('*').order('desde').range(de, de + 999)); t = t.concat(pg); if (pg.length < 1000) return t; } })())
     .map(x => ({ ...x, produto: cad.produtos.find(p => p.id === x.produto_id)?.nome || x.produto }))
     .filter(x => contem(x, ['lote', 'produto', 'cor', 'tamanho'], busca));
   const grupos = new Map();
