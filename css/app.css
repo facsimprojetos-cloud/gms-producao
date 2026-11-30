@@ -244,3 +244,9 @@ tr.grupo td{background:#f3f4f6;font-weight:800}
 .folha-ap tr.fl-ok td{background:#ecfdf5}.folha-ap tr.fl-erro td{background:#fef2f2}
 .folha-ap .fl-msg{color:var(--erro);font-size:.78rem;white-space:normal;max-width:180px}
 tr.var-cab th { font-size: 11px; background: #f6f7f6; color: var(--muted, #667); padding-top: 6px; padding-bottom: 6px; border-top: 1px solid #e3e6e4; }
+#impressao .rel-dia { font-size: 11px; }
+#impressao .rel-dia h2 { font-size: 13px; margin: 10px 0 4px; }
+#impressao .rel-dia table { width: 100%; border-collapse: collapse; }
+#impressao .rel-dia th, #impressao .rel-dia td { border-bottom: 1px solid #ccc; padding: 3px 6px; text-align: left; }
+#impressao .rel-dia .n { text-align: right; }
+#impressao .rel-dia .card { border: 1px solid #999; padding: 6px 10px; margin-bottom: 6px; }
