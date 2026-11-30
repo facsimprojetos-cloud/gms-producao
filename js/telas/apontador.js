@@ -144,7 +144,7 @@ async function folha(alvo, el) {
 async function lancadosDia(alvo, el) {
   const fDia = hojeISO();
   const apont = soApontador();
-  const dados = await ler(db.from('v_apontamentos_hora').select('*').eq('data', fDia).order('operador').order('inicio').limit(3000));
+  const dados = await ler(db.from(apont ? 'v_apontamentos_lancados' : 'v_apontamentos_hora').select('*').eq('data', fDia).order('operador').order('inicio').limit(3000));
   const grupos = new Map();
   dados.forEach(a => { if (!grupos.has(a.operador)) grupos.set(a.operador, []); grupos.get(a.operador).push(a); });
   alvo.innerHTML = `
@@ -279,7 +279,8 @@ function tabela(lista, acoes) {
 }
 
 async function lista(alvo, el) {
-  const dados = await ler(db.from('v_apontamentos_hora').select('*').gte('data', fData).lte('data', fAte)
+  // login do apontador lê a view só com as colunas apontadas (sem meta, tempo e eficiência)
+  const dados = await ler(db.from(soApontador() ? 'v_apontamentos_lancados' : 'v_apontamentos_hora').select('*').gte('data', fData).lte('data', fAte)
     .order('data', { ascending: false }).order('hora', { ascending: false }).limit(3000));
   const filtrada = dados.filter(a => (!fOper || a.operador === fOper) && contem(a, ['produto', 'funcao', 'lote', 'cor', 'origem'], busca));
   const tot = filtrada.reduce((s, a) => ({ r: s.r + a.realizado, m: s.m + Number(a.nova_meta || 0) }), { r: 0, m: 0 });
