@@ -235,3 +235,11 @@ tr.grupo td{background:#f3f4f6;font-weight:800}
 /* logo nas impressões (preto e branco, pequeno) */
 .fx-logo{height:13mm;width:auto}
 .vol .v-logo{height:7mm;width:auto;vertical-align:middle}
+/* folha de produção diária (apontador) */
+.folha-ap td{padding:4px 4px;vertical-align:top}
+.folha-ap input.inp,.folha-ap select,.folha-ap .cbx-in{min-height:36px;padding:6px 8px;margin-top:0;font-size:.9rem}
+.folha-ap input[type=time]{width:96px}.folha-ap [data-k=lote]{width:118px}.folha-ap [data-k=qtd]{width:70px}
+.folha-ap .fl-prod{min-width:220px}.folha-ap .fl-proc{min-width:200px}.folha-ap .fl-cor{min-width:130px}
+.folha-ap .fl-acoes{white-space:nowrap}.folha-ap .fl-acoes .btn{margin-right:3px}
+.folha-ap tr.fl-ok td{background:#ecfdf5}.folha-ap tr.fl-erro td{background:#fef2f2}
+.folha-ap .fl-msg{color:var(--erro);font-size:.78rem;white-space:normal;max-width:180px}

@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, SCHEMA, EMPRESA } from './config.js';
 // Versão publicada: muda a cada atualização para o navegador não usar telas antigas do cache
-const VERSAO = '202611300930'; // atualizar a cada publicação
+const VERSAO = '202611301000'; // atualizar a cada publicação
 import { h, toast } from './util.js';
 import { ativarBusca } from './busca.js';
 
@@ -30,6 +30,7 @@ const ROTAS = [
   { grupo: 'Produção' },
   { hash: '#/producao', nome: 'Produção interna', ico: '🏭', modulo: 'producao_interna' },
   { hash: '#/apontador', nome: 'Apontador', ico: '⏱️', modulo: 'apontador' },
+  { hash: '#/apontamentos', nome: 'Histórico de apontamentos', ico: '📋', modulo: 'apontador' },
   { hash: '#/prontos', nome: 'Peças prontas', ico: '✅', modulo: 'prontos' },
   { grupo: 'Estoque' },
   { hash: '#/sku', nome: 'SKU / Upseller', ico: '🏷️', modulo: 'sku' },
@@ -51,7 +52,7 @@ async function carregarModulo(nome) {
 
 function montarLayout() {
   const app = document.getElementById('app');
-  const itens = ROTAS.filter(r => soApontador() ? r.hash === '#/apontador' : (!r.perfil || tem(r.perfil))).map(r => r.grupo
+  const itens = ROTAS.filter(r => soApontador() ? ['#/apontador', '#/apontamentos'].includes(r.hash) : (!r.perfil || tem(r.perfil))).map(r => r.grupo
     ? `<div class="grupo">${h(r.grupo)}</div>`
     : `<a href="${r.hash}" data-hash="${r.hash}"><span class="ico">${r.ico}</span>${h(r.nome)}</a>`).join('');
   app.innerHTML = `
@@ -83,7 +84,7 @@ function montarLayout() {
 
 let navSeq = 0;
 async function navegar() {
-  if (soApontador() && !(location.hash || '').startsWith('#/apontador')) { location.hash = '#/apontador'; return; }
+  if (soApontador() && !['#/apontador', '#/apontamentos'].some(x => (location.hash || '').startsWith(x))) { location.hash = '#/apontador'; return; }
   const hash = location.hash || '#/painel';
   const rota = ROTAS.find(r => r.hash && hash.startsWith(r.hash)) || ROTAS[1];
   document.querySelectorAll('.menu a').forEach(a => a.classList.toggle('ativo', a.dataset.hash === rota.hash));

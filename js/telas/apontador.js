@@ -1,38 +1,163 @@
 import { db, tem, soApontador } from '../app.js';
-import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto, distintos, filtroSel, contem } from '../util.js';
+import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto, distintos, filtroSel, contem, msgErro } from '../util.js';
 
 // Apontador por hora (substitui o APONTADOR GMS do AppSheet).
 // Regras no banco (gms.salvar_apontamento_hora): meta da hora = arredondar(META/HORA × tempo ÷ 60);
 // tempo = fim − início, menos 60 min se atravessar a hora inteira do almoço do grupo do operador;
 // eficiência = realizado ÷ meta da hora; saldo = realizado − meta da hora. Travete com produção vai para Peças prontas.
 
-let aba = 'lancar';
+let aba = 'folha';
 let fData = hojeISO(), fAte = hojeISO(), fOper = '', busca = '';
 let mes = hojeISO().slice(0, 7);
 let ultimo = {}; // mantém operador/produto/lote entre lançamentos seguidos
 
-export async function render(el) {
-  if (soApontador()) {
-    // login do apontador: só lançar; sem meta, eficiência, saldo, indicador ou mensal
-    el.innerHTML = `<div class="cab"><div><h1>Apontamento</h1><p>Lance a produção da hora: operador, produto, função, início, fim e quantidade.</p></div></div><div id="alvo"></div>`;
-    return lancar(el.querySelector('#alvo'), el);
+export async function render(el, rota) {
+  const apont = soApontador();
+  // Histórico (tela própria no menu, abaixo de Apontador)
+  if (rota && rota.hash === '#/apontamentos') {
+    el.innerHTML = `<div class="cab"><div><h1>Histórico de apontamentos</h1><p>${apont ? 'Os apontamentos que você lançou.' : 'Todos os lançamentos do apontador, com meta e eficiência.'}</p></div></div><div id="alvo"></div>`;
+    return lista(el.querySelector('#alvo'), el);
   }
+  if (!['folha', 'hoje', 'indicador', 'mensal'].includes(aba) || (apont && !['folha', 'hoje'].includes(aba))) aba = 'folha';
   el.innerHTML = `
-    <div class="cab"><div><h1>Apontador</h1><p>Produção por hora: operador, produto, função, início e fim. Meta e eficiência são calculadas como na planilha.</p></div></div>
+    <div class="cab"><div><h1>${apont ? 'Apontamento' : 'Apontador'}</h1><p>Folha de produção diária: escolha a data e o operador e preencha uma linha por apontamento.</p></div></div>
     <div class="abas">
-      ${tem('producao') ? `<button data-a="lancar" class="${aba === 'lancar' ? 'ativo' : ''}">Lançar</button>` : ''}
-      <button data-a="lista" class="${aba === 'lista' ? 'ativo' : ''}">Lançamentos</button>
-      <button data-a="indicador" class="${aba === 'indicador' ? 'ativo' : ''}">Indicador</button>
-      <button data-a="mensal" class="${aba === 'mensal' ? 'ativo' : ''}">Mensal</button>
+      <button data-a="folha" class="${aba === 'folha' ? 'ativo' : ''}">Apontamento</button>
+      <button data-a="hoje" class="${aba === 'hoje' ? 'ativo' : ''}">Lançados hoje</button>
+      ${apont ? '' : `<button data-a="indicador" class="${aba === 'indicador' ? 'ativo' : ''}">Indicador</button>
+      <button data-a="mensal" class="${aba === 'mensal' ? 'ativo' : ''}">Mensal</button>`}
     </div>
     <div id="alvo"></div>`;
-  el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { aba = b.dataset.a; render(el); });
+  el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { aba = b.dataset.a; render(el, rota); });
   const alvo = el.querySelector('#alvo');
-  if (aba === 'lancar' && tem('producao')) return lancar(alvo, el);
+  if (aba === 'hoje') return lancadosDia(alvo, el);
   if (aba === 'indicador') return indicador(alvo, el);
   if (aba === 'mensal') return mensal(alvo, el);
-  aba = 'lista';
-  return lista(alvo, el);
+  if (!(apont || tem('producao'))) { alvo.innerHTML = '<div class="card">Lançar apontamento exige o perfil Produção.</div>'; return; }
+  return folha(alvo, el);
+}
+
+// ---------------- Folha de produção diária (lançar várias linhas) ----------------
+let folhaEstado = null; // { data, operador, linhas: [...] } — mantém o que foi digitado ao trocar de aba
+const linhaVazia = (base = {}) => ({ inicio: '', fim: '', lote: '', produto: '', funcao: '', cor: '', tamanho: '', qtd: '', ...base, ok: false, erro: '' });
+
+async function folha(alvo, el) {
+  const { cad, horarios, roteiro, lotes } = await dadosLancamento();
+  const comRoteiro = new Set(roteiro.map(r => r.produto_id));
+  const produtos = cad.produtos.filter(p => p.ativo !== false && (comRoteiro.has(p.id) || p.apelido))
+    .map(p => ({ id: p.id, nome: p.cod ? `${p.cod} | ${p.apelido || p.nome_base}` : (p.apelido || p.nome_base) }));
+  const operadores = cad.operadores.filter(o => o.ativo !== false);
+  const cores = cad.cores.filter(c => c.ativo !== false), tams = cad.tamanhos.filter(t => t.ativo !== false);
+  if (!folhaEstado) folhaEstado = { data: hojeISO(), operador: '', linhas: Array.from({ length: 8 }, () => linhaVazia()) };
+  const E = folhaEstado;
+  const faixas = horarios.map(x => x.hora.slice(0, 5));
+  const faixaDe = (ini) => faixas.filter(f => f <= ini).pop() || faixas[0];   // faixa da hora = última faixa que começa até o início
+  const opt = (lista, atual, vazio = '') => `<option value="">${vazio}</option>` + lista.map(x => `<option value="${x.id}" ${String(x.id) === String(atual ?? '') ? 'selected' : ''}>${h(x.nome)}</option>`).join('');
+  const funcsDe = (pid, atual) => {
+    const funcs = roteiro.filter(r => r.produto_id === Number(pid)).map(r => ({ id: r.processo_id, nome: (cad.processos.find(p => p.id === r.processo_id) || {}).nome || '?' }));
+    const outras = cad.processos.filter(p => p.ativo !== false && !funcs.some(x => x.id === p.id));
+    return '<option value=""></option>' + (funcs.length ? `<optgroup label="Roteiro do produto">${funcs.map(x => `<option value="${x.id}" ${String(x.id) === String(atual) ? 'selected' : ''}>${h(x.nome)}</option>`).join('')}</optgroup>` : '')
+      + `<optgroup label="Outras funções">${outras.map(x => `<option value="${x.id}" ${String(x.id) === String(atual) ? 'selected' : ''}>${h(x.nome)}</option>`).join('')}</optgroup>`;
+  };
+  const preenchida = (l) => ['inicio', 'fim', 'lote', 'produto', 'funcao', 'qtd'].some(k => String(l[k] ?? '') !== '');
+  const linhaHtml = (l, i) => `<tr data-i="${i}" class="${l.ok ? 'fl-ok' : l.erro ? 'fl-erro' : ''}">
+      <td class="n muted">${i + 1}</td>
+      <td><input type="time" class="inp" data-k="inicio" value="${h(l.inicio)}" ${l.ok ? 'disabled' : ''}></td>
+      <td><input type="time" class="inp" data-k="fim" value="${h(l.fim)}" ${l.ok ? 'disabled' : ''}></td>
+      <td><input class="inp" data-k="lote" list="dl-lotes" value="${h(l.lote)}" placeholder="ex.: 38-11 2026" ${l.ok ? 'disabled' : ''}></td>
+      <td class="fl-prod"><select data-k="produto" ${l.ok ? 'disabled' : ''}>${opt(produtos, l.produto)}</select></td>
+      <td class="fl-proc"><select data-k="funcao" ${l.ok ? 'disabled' : ''}>${funcsDe(l.produto, l.funcao)}</select></td>
+      <td class="fl-cor"><select data-k="cor" ${l.ok ? 'disabled' : ''}>${opt(cores, l.cor)}</select></td>
+      <td><select data-k="tamanho" data-nobusca ${l.ok ? 'disabled' : ''}>${opt(tams, l.tamanho)}</select></td>
+      <td><input type="number" class="inp num" data-k="qtd" min="0" step="1" value="${h(l.qtd)}" ${l.ok ? 'disabled' : ''}></td>
+      <td class="fl-acoes">${l.ok ? '<span class="chip ok">✓ lançado</span>' : `<button class="btn peq" data-dup="${i}" title="Duplicar: repete lote, produto, cor e tamanho">⧉</button><button class="btn peq" data-del="${i}" title="Limpar a linha">✕</button>`}
+        ${l.erro ? `<div class="fl-msg">${h(l.erro)}</div>` : ''}</td></tr>`;
+  alvo.innerHTML = `
+    <div class="card">
+      <div class="grade g3">
+        <label class="campo">Data<input type="date" id="f-data" value="${h(E.data)}" max="${hojeISO()}"></label>
+        <label class="campo">Operador<select id="f-op">${opt(operadores, E.operador, 'Selecione…')}</select></label>
+        <div class="campo"><span>&nbsp;</span><span class="muted peq" id="f-resumo"></span></div>
+      </div>
+      <datalist id="dl-lotes">${lotes.map(l => `<option value="${h(l.lote)}">`).join('')}</datalist>
+      <div class="tabela-wrap" style="margin-top:10px"><table class="folha-ap"><thead><tr><th>#</th><th>Início</th><th>Fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th></th></tr></thead>
+        <tbody>${E.linhas.map(linhaHtml).join('')}</tbody></table></div>
+      <div class="acoes" style="margin-top:10px;justify-content:space-between">
+        <div class="acoes"><button class="btn" id="f-mais">+ Linha em branco</button><button class="btn" id="f-nova">Nova folha</button></div>
+        <button class="btn pri" id="f-salvar">Lançar linhas preenchidas</button></div>
+    </div>`;
+  const tb = alvo.querySelector('tbody');
+  const resumo = () => {
+    const pend = E.linhas.filter(l => !l.ok && preenchida(l)), ok = E.linhas.filter(l => l.ok);
+    alvo.querySelector('#f-resumo').textContent = `${pend.length} linha(s) para lançar · ${ok.length} lançada(s) nesta folha`;
+  };
+  const redesenhar = () => folha(alvo, el);
+  alvo.querySelector('#f-data').onchange = (e) => { E.data = e.target.value; };
+  alvo.querySelector('#f-op').onchange = (e) => { E.operador = e.target.value; };
+  tb.addEventListener('input', (e) => { const k = e.target.dataset.k; if (!k) return; const i = +e.target.closest('tr').dataset.i; E.linhas[i][k] = e.target.value; E.linhas[i].erro = ''; resumo(); });
+  tb.addEventListener('change', (e) => {
+    const k = e.target.dataset.k; if (!k) return;
+    const tr = e.target.closest('tr'), i = +tr.dataset.i, l = E.linhas[i];
+    l[k] = e.target.value;
+    if (k === 'lote' && l.lote) { // lote conhecido: o produto vem do corte
+      const c = lotes.find(x => x.lote.toLowerCase() === l.lote.trim().toLowerCase());
+      if (c && String(l.produto) !== String(c.produto_id) && produtos.some(p => p.id === c.produto_id)) { l.produto = String(c.produto_id); l.funcao = ''; return redesenhar(); }
+    }
+    if (k === 'produto') { l.funcao = ''; tr.querySelector('[data-k=funcao]').innerHTML = funcsDe(l.produto, ''); }
+    resumo();
+  });
+  tb.querySelectorAll('[data-dup]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.dup, l = E.linhas[i];
+    const nova = linhaVazia({ inicio: l.fim || '', lote: l.lote, produto: l.produto, cor: l.cor, tamanho: l.tamanho });
+    const vazia = E.linhas.findIndex((x, j) => j > i && !x.ok && !preenchida(x));
+    if (vazia >= 0) E.linhas[vazia] = nova; else E.linhas.splice(i + 1, 0, nova);
+    redesenhar();
+  });
+  tb.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { E.linhas[+b.dataset.del] = linhaVazia(); redesenhar(); });
+  alvo.querySelector('#f-mais').onclick = () => { E.linhas.push(linhaVazia()); redesenhar(); };
+  alvo.querySelector('#f-nova').onclick = () => { folhaEstado = { data: E.data, operador: '', linhas: Array.from({ length: 8 }, () => linhaVazia()) }; redesenhar(); };
+  alvo.querySelector('#f-salvar').onclick = async (ev) => {
+    if (!E.data || !E.operador) return toast('Escolha a data e o operador.', 'erro');
+    const pend = E.linhas.filter(l => !l.ok && preenchida(l));
+    if (!pend.length) return toast('Nenhuma linha preenchida para lançar.', 'erro');
+    for (const l of pend) {
+      l.erro = !l.inicio || !l.fim ? 'Preencha início e fim.' : l.fim <= l.inicio ? 'O fim tem que ser depois do início.'
+        : !l.produto ? 'Escolha o produto.' : !l.funcao ? 'Escolha o processo.' : l.qtd === '' || +l.qtd < 0 ? 'Informe a quantidade.' : '';
+    }
+    if (pend.some(l => l.erro)) { toast('Corrija as linhas marcadas em vermelho.', 'erro'); return redesenhar(); }
+    ev.target.disabled = true;
+    let ok = 0;
+    for (const l of pend) {
+      const { data: r, error } = await db.rpc('salvar_apontamento_hora', {
+        p_id: null, p_data: E.data, p_hora: faixaDe(l.inicio), p_operador_id: +E.operador, p_produto_id: +l.produto,
+        p_cor_id: l.cor ? +l.cor : null, p_tamanho_id: l.tamanho ? +l.tamanho : null, p_processo_id: +l.funcao, p_lote: l.lote.trim() || null,
+        p_inicio: l.inicio, p_fim: l.fim, p_realizado: +l.qtd, p_obs: null });
+      if (error) l.erro = msgErro(error); else { l.ok = true; l.erro = ''; ok++; }
+    }
+    toast(`${ok} de ${pend.length} linha(s) lançada(s).`, ok === pend.length ? 'ok' : 'erro');
+    redesenhar();
+  };
+  resumo();
+}
+
+// ---------------- Lançados no dia, agrupados por operador ----------------
+let fDia = hojeISO();
+async function lancadosDia(alvo, el) {
+  const apont = soApontador();
+  const dados = await ler(db.from('v_apontamentos_hora').select('*').eq('data', fDia).order('operador').order('inicio').limit(3000));
+  const grupos = new Map();
+  dados.forEach(a => { if (!grupos.has(a.operador)) grupos.set(a.operador, []); grupos.get(a.operador).push(a); });
+  alvo.innerHTML = `
+    <div class="filtros"><label class="campo">Dia<input type="date" id="fdia" value="${fDia}" max="${hojeISO()}"></label></div>
+    <p class="muted peq">${num(dados.length)} lançamento(s) · ${num(dados.reduce((s, a) => s + a.realizado, 0))} peças · ${grupos.size} operador(es)</p>
+    ${[...grupos.entries()].map(([op, ls]) => `
+      <h2 style="margin-top:14px">${h(op)} <span class="muted peq">${num(ls.reduce((s, a) => s + a.realizado, 0))} peças · ${ls.length} lançamento(s)</span></h2>
+      <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Peças</th>${apont ? '' : '<th class="n">Meta</th><th class="n">Efic.</th>'}</tr></thead>
+      <tbody>${ls.map(a => `<tr><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td>
+        <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td>
+        ${apont ? '' : `<td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${a.eficiencia != null ? chip(num(a.eficiencia * 100, 1) + '%', a.eficiencia >= 1 ? 'ok' : a.eficiencia >= 0.8 ? 'alerta' : 'erro') : ''}</td>`}</tr>`).join('')}</tbody></table></div>`).join('')
+      || '<div class="vazio">Nenhum lançamento neste dia.</div>'}`;
+  alvo.querySelector('#fdia').onchange = (e) => { fDia = e.target.value; lancadosDia(alvo, el); };
 }
 
 // ---------------- Lançar ----------------
@@ -111,7 +236,7 @@ async function lancar(alvo, el, edicao = null) {
   montarFuncoes();
   f.elements.produto.onchange = () => { montarFuncoes(); previa(); };
   f.oninput = previa; previa();
-  alvo.querySelector('#cancelar')?.addEventListener('click', () => render(el));
+  alvo.querySelector('#cancelar')?.addEventListener('click', () => render(el, { hash: '#/apontamentos' }));
   alvo.querySelector('#salvar').onclick = async () => {
     if (!f.reportValidity()) return;
     const o = Object.fromEntries(new FormData(f));
@@ -122,7 +247,7 @@ async function lancar(alvo, el, edicao = null) {
     if (!r) return;
     if (soApontador()) toast(`Lançado: ${num(+o.realizado)} peça(s).${r.pronto_criado ? ' Enviado para Peças prontas.' : ''}`, 'ok'); else
     toast(`Lançado: meta ${r.meta}, eficiência ${r.eficiencia != null ? num(r.eficiencia * 100, 2) + '%' : '—'}${r.pronto_criado ? ' · enviado para Peças prontas' : ''}`, 'ok');
-    if (edicao) { aba = 'lista'; return render(el); }
+    if (edicao) { location.hash = '#/apontamentos'; return render(el, { hash: '#/apontamentos' }); }
     ultimo = { data: o.data, hora: o.hora, operador: o.operador, produto: o.produto, funcao: o.funcao, lote: o.lote, cor: o.cor, tamanho: o.tamanho, inicio: o.fim };
     render(el);
   };
@@ -133,9 +258,9 @@ async function lancar(alvo, el, edicao = null) {
 }
 
 // lançamentos do dia para o login do apontador (sem meta e eficiência)
-function tabelaSimples(lista) {
-  return `<div class="tabela-wrap"><table><thead><tr><th>Hora</th><th>Operador</th><th>Produto</th><th>Função</th><th>Cor</th><th>Tam.</th><th>Lote</th><th>Início–fim</th><th class="n">Peças</th></tr></thead>
-    <tbody>${lista.map(a => `<tr><td>${h((a.hora || '').slice(0, 5))}</td><td>${h(a.operador)}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
+function tabelaSimples(lista, comData = false) {
+  return `<div class="tabela-wrap"><table><thead><tr>${comData ? '<th>Data</th>' : ''}<th>Hora</th><th>Operador</th><th>Produto</th><th>Função</th><th>Cor</th><th>Tam.</th><th>Lote</th><th>Início–fim</th><th class="n">Peças</th></tr></thead>
+    <tbody>${lista.map(a => `<tr>${comData ? `<td>${data(a.data)}</td>` : ''}<td>${h((a.hora || '').slice(0, 5))}</td><td>${h(a.operador)}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
       <td>${h(a.lote || '')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td class="n forte">${num(a.realizado)}</td></tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum lançamento hoje.</td></tr>'}</tbody></table></div>`;
 }
 
@@ -160,8 +285,8 @@ async function lista(alvo, el) {
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">De<input type="date" id="fde" value="${fData}"></label><label class="campo">Até<input type="date" id="fate" value="${fAte}"></label>
       ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}<label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Produto, função, lote…"></label></div>
-    <p class="muted peq">${num(filtrada.length)} lançamentos · realizado ${num(tot.r)} · meta ${num(tot.m)}</p>
-    ${tabela(filtrada, true)}`;
+    <p class="muted peq">${num(filtrada.length)} lançamentos · realizado ${num(tot.r)}${soApontador() ? '' : ` · meta ${num(tot.m)}`}</p>
+    ${soApontador() ? tabelaSimples(filtrada, true) : tabela(filtrada, true)}`;
   alvo.querySelector('#fde').onchange = (e) => { fData = e.target.value; render(el); };
   alvo.querySelector('#fate').onchange = (e) => { fAte = e.target.value; render(el); };
   alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; render(el); };
