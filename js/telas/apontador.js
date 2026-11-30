@@ -144,21 +144,25 @@ async function folha(alvo, el) {
 async function lancadosDia(alvo, el) {
   const fDia = hojeISO();
   const apont = soApontador();
-  const dados = await ler(db.from(apont ? 'v_apontamentos_lancados' : 'v_apontamentos_hora').select('*').eq('data', fDia).order('operador').order('inicio').limit(3000));
+  // "lançados hoje" = lançados no sistema hoje (data de lançamento), mesmo que a produção seja de outro dia
+  const ini = new Date(fDia + 'T00:00:00').toISOString();
+  const dados = await ler(db.from(apont ? 'v_apontamentos_lancados' : 'v_apontamentos_hora').select('*').gte('criado_em', ini).order('operador').order('data').order('inicio').limit(3000));
+  const retro = dados.filter(a => a.data !== fDia).length;
   const grupos = new Map();
   dados.forEach(a => { if (!grupos.has(a.operador)) grupos.set(a.operador, []); grupos.get(a.operador).push(a); });
   alvo.innerHTML = `
-    <div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline"><div><span class="muted peq">Data</span><div class="forte" style="font-size:1.2rem">${data(fDia)}</div></div>
+    <div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline"><div><span class="muted peq">Lançados em</span><div class="forte" style="font-size:1.2rem">${data(fDia)}</div></div>
       <div><span class="muted peq">Linhas lançadas</span><div class="forte" style="font-size:1.2rem">${num(dados.length)}</div></div>
       <div><span class="muted peq">Peças</span><div class="forte" style="font-size:1.2rem">${num(dados.reduce((s, a) => s + a.realizado, 0))}</div></div>
-      <div><span class="muted peq">Operadores</span><div class="forte" style="font-size:1.2rem">${grupos.size}</div></div></div>
+      <div><span class="muted peq">Operadores</span><div class="forte" style="font-size:1.2rem">${grupos.size}</div></div>
+      ${retro ? `<div><span class="muted peq">Retroativos</span><div class="forte" style="font-size:1.2rem">${num(retro)}</div></div>` : ''}</div>
     ${[...grupos.entries()].map(([op, ls]) => `
       <h2 style="margin-top:14px">${h(op)} <span class="muted peq">${num(ls.reduce((s, a) => s + a.realizado, 0))} peças · ${ls.length} lançamento(s)</span></h2>
-      <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Peças</th>${apont ? '' : '<th class="n">Meta</th><th class="n">Efic.</th>'}</tr></thead>
-      <tbody>${ls.map(a => `<tr><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td>
+      <div class="tabela-wrap"><table><thead><tr><th>Produção</th><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Peças</th>${apont ? '' : '<th class="n">Meta</th><th class="n">Efic.</th>'}</tr></thead>
+      <tbody>${ls.map(a => `<tr><td>${a.data !== fDia ? chip(data(a.data), 'alerta') : data(a.data)}</td><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td>
         <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td>
         ${apont ? '' : `<td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${a.eficiencia != null ? chip(num(a.eficiencia * 100, 1) + '%', a.eficiencia >= 1 ? 'ok' : a.eficiencia >= 0.8 ? 'alerta' : 'erro') : ''}</td>`}</tr>`).join('')}</tbody></table></div>`).join('')
-      || '<div class="vazio">Nenhum lançamento neste dia.</div>'}`;
+      || '<div class="vazio">Nenhum lançamento feito hoje.</div>'}`;
 }
 
 // ---------------- Lançar ----------------
