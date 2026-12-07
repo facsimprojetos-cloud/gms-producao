@@ -9,14 +9,24 @@ import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto,
 let aba = 'folha';
 let fData = hojeISO(), fAte = hojeISO(), fOper = '', busca = '';
 let mes = hojeISO().slice(0, 7);
+let abaHist = 'hist', limiteAud = 130; // Histórico: abas Histórico / Auditoria (auditoria só administrativo)
 let ultimo = {}; // mantém operador/produto/lote entre lançamentos seguidos
 
 export async function render(el, rota) {
   const apont = soApontador();
   // Histórico (tela própria no menu, abaixo de Apontador)
   if (rota && rota.hash === '#/apontamentos') {
-    el.innerHTML = `<div class="cab"><div><h1>Histórico de apontamentos</h1><p>${apont ? 'Todos os apontamentos, inclusive o histórico do AppSheet.' : 'Todos os lançamentos do apontador, com meta e eficiência.'}</p></div></div><div id="alvo"></div>`;
-    return lista(el.querySelector('#alvo'), el);
+    const aud = !apont && tem('supervisor');
+    if (!aud) abaHist = 'hist';
+    el.innerHTML = `<div class="cab"><div><h1>Histórico de apontamentos</h1><p>${apont ? 'Todos os apontamentos, inclusive o histórico do AppSheet.' : 'Todos os lançamentos do apontador, com meta e eficiência.'}</p></div></div>
+      ${aud ? `<div class="abas"><button data-h="hist" class="${abaHist === 'hist' ? 'ativo' : ''}">Histórico</button><button data-h="aud" class="${abaHist === 'aud' ? 'ativo' : ''}">Auditoria</button></div>` : ''}
+      <div id="alvo"></div>`;
+    el.querySelectorAll('[data-h]').forEach(b => b.onclick = () => {
+      abaHist = b.dataset.h;
+      // auditoria abre olhando os últimos 30 dias (o histórico abre só no dia)
+      if (abaHist === 'aud' && fData === fAte) { const d = new Date(); d.setDate(d.getDate() - 30); fData = d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); }
+      render(el, rota); });
+    return abaHist === 'aud' ? auditoria(el.querySelector('#alvo'), el) : lista(el.querySelector('#alvo'), el);
   }
   if (!['folha', 'hoje', 'indicador', 'mensal'].includes(aba) || (apont && !['folha', 'hoje'].includes(aba))) aba = 'folha';
   el.innerHTML = `
@@ -370,4 +380,64 @@ function limitesMes(m) {
   const [a, b] = m.split('-').map(Number);
   const prox = b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, '0')}`;
   return [`${m}-01`, `${prox}-01`];
+}
+
+// ---------------- Auditoria (administrativo): eficiência fora do normal pode indicar tempo/meta errado ----------------
+async function auditoria(alvo, el) {
+  alvo.innerHTML = '<div class="vazio">Carregando…</div>';
+  let dados = [];
+  for (let de = 0; ; de += 1000) {
+    const pg = await ler(db.from('v_apontamentos_hora').select('*').gte('data', fData).lte('data', fAte).order('data').order('id').range(de, de + 999));
+    dados = dados.concat(pg); if (pg.length < 1000 || dados.length >= 20000) break;
+  }
+  const lim = (Number(limiteAud) || 130) / 100;
+  const base = dados.filter(a => (!fOper || a.operador === fOper) && a.eficiencia != null && Number(a.nova_meta) > 0);
+  const altos = base.filter(a => a.eficiencia >= lim).sort((x, y) => y.eficiencia - x.eficiencia);
+  // por produto + processo: eficiência ponderada (realizado ÷ nova meta) — se a maioria passa muito de 100%, o tempo da ficha pode estar folgado
+  const grupos = new Map();
+  base.forEach(a => { const k = a.produto_id + '|' + a.processo_id; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(a); });
+  const resumo = [...grupos.values()].map(ls => {
+    const r = ls.reduce((s, a) => s + a.realizado, 0), m = ls.reduce((s, a) => s + Number(a.nova_meta), 0);
+    const ops = new Set(ls.map(a => a.operador)), acima = ls.filter(a => a.eficiencia >= lim);
+    return { produto: ls[0].produto, funcao: ls[0].funcao, meta: ls[0].meta, n: ls.length, ops: ops.size, acima: acima.length, opsAcima: new Set(acima.map(a => a.operador)).size,
+      efic: m ? r / m : null, max: Math.max(...ls.map(a => a.eficiencia)) };
+  }).filter(g => g.acima > 0).sort((x, y) => (y.acima / y.n) - (x.acima / x.n) || y.efic - x.efic);
+  const pct = (v) => v == null ? '' : num(v * 100, 1) + '%';
+  const cor = (v) => v >= lim ? 'erro' : v >= 1 ? 'ok' : 'alerta';
+  alvo.innerHTML = `
+    <div class="filtros"><label class="campo">De<input type="date" id="fde" value="${fData}"></label><label class="campo">Até<input type="date" id="fate" value="${fAte}"></label>
+      ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}
+      <label class="campo">Eficiência a partir de (%)<input type="number" id="flim" min="100" step="5" value="${h(limiteAud)}" style="max-width:110px"></label></div>
+    <p class="muted peq">Eficiência = realizado ÷ nova meta (meta por hora da ficha × minutos apontados ÷ 60). Eficiência muito alta costuma indicar <b>tempo/meta folgado na ficha</b>, horário de início/fim lançado errado ou quantidade digitada errada.</p>
+    <div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline">
+      <div><span class="muted peq">Lançamentos no período</span><div class="forte" style="font-size:1.2rem">${num(base.length)}</div></div>
+      <div><span class="muted peq">Acima de ${num(lim * 100)}%</span><div class="forte" style="font-size:1.2rem;color:#b91c1c">${num(altos.length)}</div></div>
+      <div><span class="muted peq">Processos com alerta</span><div class="forte" style="font-size:1.2rem">${num(resumo.length)}</div></div></div>
+    <h2 style="margin-top:14px">Processos para revisar o tempo <span class="muted peq">produto + processo com lançamentos acima do limite</span></h2>
+    <div class="tabela-wrap"><table><thead><tr><th>Produto</th><th>Processo</th><th class="n">Meta/h</th><th class="n">Lançamentos</th><th class="n">Acima</th><th class="n">Operadores (acima)</th><th class="n">Efic. ponderada</th><th class="n">Maior</th><th>Leitura</th></tr></thead>
+      <tbody>${resumo.map(g => `<tr><td>${h(g.produto)}</td><td>${h(g.funcao)}</td><td class="n">${g.meta ?? ''}</td><td class="n">${num(g.n)}</td>
+        <td class="n forte">${num(g.acima)} <span class="muted peq">(${num(g.acima / g.n * 100, 0)}%)</span></td><td class="n">${num(g.ops)} (${num(g.opsAcima)})</td>
+        <td class="n">${chip(pct(g.efic), cor(g.efic))}</td><td class="n">${pct(g.max)}</td>
+        <td class="peq">${g.efic >= lim && g.opsAcima >= 2 ? '<b>Provável tempo folgado</b> (vários operadores acima)' : g.efic >= lim ? 'Tempo pode estar folgado' : g.opsAcima === 1 ? 'Casos isolados de um operador: conferir lançamento' : 'Casos isolados: conferir lançamento'}</td></tr>`).join('')
+        || '<tr><td colspan="9" class="vazio">Nenhum processo acima do limite no período.</td></tr>'}</tbody></table></div>
+    <h2 style="margin-top:14px">Lançamentos acima de ${num(lim * 100)}%</h2>
+    ${tabela(altos.slice(0, 500), true)}
+    ${altos.length > 500 ? `<p class="muted peq">Mostrando os 500 maiores de ${num(altos.length)}.</p>` : ''}`;
+  const dataOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2020-01-01';
+  let tmr;
+  const aoDigitar = (campo) => (e) => { clearTimeout(tmr); const v = e.target.value; if (!dataOk(v)) return;
+    tmr = setTimeout(() => { if (campo === 'de') fData = v; else fAte = v; auditoria(alvo, el); }, 800); };
+  alvo.querySelector('#fde').addEventListener('input', aoDigitar('de'));
+  alvo.querySelector('#fate').addEventListener('input', aoDigitar('ate'));
+  alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; auditoria(alvo, el); };
+  alvo.querySelector('#flim').onchange = (e) => { limiteAud = Math.max(100, Number(e.target.value) || 130); auditoria(alvo, el); };
+  alvo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
+    const a = altos.find(x => x.id === b.dataset.ed);
+    lancar(alvo, el, { id: a.id, data: a.data, hora: a.hora, operador: a.operador_id, produto: a.produto_id, funcao: a.processo_id, lote: a.lote,
+      cor: a.cor_id, tamanho: a.tamanho_id, inicio: a.inicio, fim: a.fim, realizado: a.realizado, obs: a.obs });
+  });
+  alvo.querySelectorAll('[data-ex]').forEach(b => b.onclick = async () => {
+    const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai do apontador e do indicador. Fica registrado na auditoria.');
+    if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: b.dataset.ex, p_motivo: motivo })) { toast('Excluído.', 'ok'); auditoria(alvo, el); }
+  });
 }
