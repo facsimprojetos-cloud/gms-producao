@@ -37,13 +37,18 @@
   td.er { background: rgba(239,68,68,.2); color: #fca5a5; }
   td.med { font-size: 3vh; }
   .barras { display: flex; flex-direction: column; gap: 1.1vh; height: 100%; justify-content: flex-start; }
-  .barra { display: grid; grid-template-columns: 7vw 1fr 10vw; align-items: center; gap: 1vw; }
+  .barra { display: grid; grid-template-columns: 7vw 1fr 19vw; align-items: center; gap: 1vw; }
   .barra .c { font-size: 3.4vh; font-weight: 900; color: var(--ouro); }
   .barra .t { height: 4.6vh; background: #13271f; border-radius: .9vh; overflow: hidden; position: relative; }
   .barra .t i { position: absolute; inset: 0 auto 0 0; border-radius: .9vh; }
   .barra .t .meta { position: absolute; top: -0.4vh; bottom: -0.4vh; width: 3px; background: #fff8; }
   .barra .v { font-size: 3.4vh; font-weight: 900; text-align: right; }
   .barra .v small { display: block; font-size: 1.6vh; color: var(--sub); font-weight: 700; }
+  .seta { display: inline-block; font-size: 2.2vh; font-weight: 900; padding: .3vh .7vw; border-radius: 99px; margin-right: .8vw; vertical-align: middle; }
+  .seta.up { background: rgba(34,197,94,.18); color: #86efac; }
+  .seta.down { background: rgba(239,68,68,.18); color: #fca5a5; }
+  .seta.igual { background: #1f2f2a; color: var(--sub); }
+  .kpi span.seta { display: inline-block; font-size: 1.8vh; margin: .4vh 0 0; text-transform: none; letter-spacing: 0; }
   .aviso { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 3.4vh; font-weight: 700; text-align: center; }
   .progresso { position: relative; height: 1.1vh; background: #13271f; border-radius: 99px; overflow: hidden; margin-top: -.4vh; }
   .progresso i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ouro); border-radius: 99px; }
@@ -96,11 +101,19 @@
       document.getElementById('atual').textContent = 'Sem conexão — tentando de novo';
     }
   }
+  // seta comparando com o mês anterior (em pontos percentuais; até 1 ponto = igual)
+  function seta(atual, ant) {
+    if (atual == null || ant == null) return '';
+    const d = (atual - ant) * 100;
+    if (Math.abs(d) < 1) return '<span class="seta igual">= mês anterior</span>';
+    const t = (d > 0 ? '▲ +' : '▼ −') + Math.abs(d).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' pts';
+    return `<span class="seta ${d > 0 ? 'up' : 'down'}">${t}</span>`;
+  }
   function barras(ls) {
     const max = Math.max(1.2, ...ls.map(o => Number(o.media) || 0));
     return `<div class="barras">${ls.slice(0, 14).map(o => `<div class="barra"><span class="c">${esc(o.codigo)}</span>
         <div class="t"><i style="width:${Math.min(100, (o.media || 0) / max * 100)}%;background:${cor(o.media || 0)}"></i><span class="meta" style="left:${100 / max}%"></span></div>
-        <span class="v">${pct(o.media, 1)}<small>${esc(o.sub || '')}</small></span></div>`).join('')}</div>`;
+        <span class="v">${o.seta || ''}${pct(o.media, 1)}<small>${esc(o.sub || '')}</small></span></div>`).join('')}</div>`;
   }
   function desenhar() {
     if (!dados) return;
@@ -123,9 +136,9 @@
       const med = ls.length ? ls.reduce((a, x) => a + Number(x.media), 0) / ls.length : null;
       const max = Math.max(1.2, ...ls.map(o => Number(o.media)));
       const mes = new Date(dados.hoje + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long' }).toUpperCase() + '/' + dados.hoje.slice(0, 4);
-      k.innerHTML = `<div class="kpi"><span>Média do mês</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
+      k.innerHTML = `<div class="kpi"><span>Média do mês</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b>${seta(med, dados.media_ant)}</div>
         <div class="kpi"><span>Dias trabalhados</span><b>${dados.dias_mes || 0}</b></div><div class="kpi"><span>Peças finalizadas</span><b>${num(dados.fin_mes)}</b></div><div class="kpi"><span>Mês</span><b style="font-size:3.6vh">${mes}</b></div>`;
-      c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, sub: `${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}` })))
+      c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, seta: seta(o.media, o.ant), sub: `${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}${o.ant != null ? ` · ${dados.mes_ant_nome}: ${pct(o.ant, 1)}` : ''}` })))
         : '<div class="aviso">Sem apontamentos no mês.</div>';
     }
   }
