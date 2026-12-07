@@ -14,8 +14,8 @@ function barrasDia(lista, chave = 'q', extra = null) {
   if (!lista.length) return '<div class="vazio">Sem dados no período.</div>';
   const max = Math.max(...lista.map(x => Number(x[chave]) || 0), 1);
   return `<div class="pg-colunas">${lista.map(x => { const v = Number(x[chave]) || 0, e = extra ? Number(x[extra]) || 0 : 0;
-    return `<div class="pg-col" title="${dm(x.d)}: ${num(v)}${extra ? ` · travete ${num(e)}` : ''}"><div class="pg-area"><span class="pg-num">${num(v)}</span>
-      <div class="pg-bar" style="height:${v / max * 100}%">${extra && e ? `<i style="height:${e / v * 100}%"></i>` : ''}</div></div><span class="pg-rot">${dm(x.d)}</span></div>`; }).join('')}</div>`;
+    return `<div class="pg-col" title="${dm(x.d)}: ${num(v)}${extra ? ` · travete ${num(e)}` : ''}"><div class="pg-area">
+      <div class="pg-bar" style="height:${v / max * 100}%"><span class="pg-num">${num(v)}</span>${extra && e ? `<i style="height:${e / v * 100}%"></i>` : ''}</div></div><span class="pg-rot">${dm(x.d)}</span></div>`; }).join('')}</div>`;
 }
 // barras horizontais (ranking)
 function ranking(lista, rot, val, limite = 15, extra = null, extraRot = '') {

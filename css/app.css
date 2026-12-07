@@ -392,3 +392,5 @@ label.chk input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;padd
 .pg-area{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-top:18px;min-height:0}
 .pg-bar i{background:#7c6a3a}
 .pg-leg{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-right:5px}
+.pg-bar{position:relative}
+.pg-bar .pg-num{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:2px}
