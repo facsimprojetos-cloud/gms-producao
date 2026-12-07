@@ -96,7 +96,7 @@ async function carregar(el) {
       <p class="muted peq" style="margin-top:8px">Mesma conta do Relatório de produção do dia: só conta o que saiu da travete; nos conjuntos vale o menor número entre as partes (ex.: 20 sutiãs e 50 calcinhas = 20 conjuntos).</p>
       <div class="card" style="margin-top:8px"><h2>Produção finalizada por dia</h2>${barrasDia(p.por_dia)}</div>
       <div class="card" style="margin-top:14px"><h2>Produção finalizada por modelo</h2>${ranking(p.por_modelo, 'm', 'q', 20)}</div>
-      ${foraExpediente(r.fora)}
+      ${tem('supervisor') ? foraExpediente(r.fora) : ''}
       <div class="card" style="margin-top:14px" id="ef-hoje"><h2>Eficiência de hoje por operador</h2><div class="vazio">Carregando…</div></div>
       <div class="card" style="margin-top:14px" id="ef-per"><h2>Eficiência no período por operador</h2><div class="vazio">Carregando…</div></div>`;
     eficienciaOperadores(alvo);

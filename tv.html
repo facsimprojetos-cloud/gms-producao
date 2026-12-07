@@ -64,7 +64,7 @@
   <div class="progresso" id="progresso"><i id="prog"></i><span id="prog-txt"></span></div>
   <div class="kpis" id="kpis"></div>
   <div class="corpo" id="corpo"><div class="aviso">Carregando…</div></div>
-  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado · falta = 0% · fora do expediente não entra <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
+  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado · falta = 0% <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
 </div>
 <script>
   const URL_SB = 'https://swledaccsxcqpffjvtdh.supabase.co', CHAVE_PUB = 'sb_publishable_CP90sN-553zB3BfUW05NTA_S5ZVPNrP';
@@ -96,6 +96,12 @@
       document.getElementById('atual').textContent = 'Sem conexão — tentando de novo';
     }
   }
+  function barras(ls) {
+    const max = Math.max(1.2, ...ls.map(o => Number(o.media) || 0));
+    return `<div class="barras">${ls.slice(0, 14).map(o => `<div class="barra"><span class="c">${esc(o.codigo)}</span>
+        <div class="t"><i style="width:${Math.min(100, (o.media || 0) / max * 100)}%;background:${cor(o.media || 0)}"></i><span class="meta" style="left:${100 / max}%"></span></div>
+        <span class="v">${pct(o.media, 1)}<small>${esc(o.sub || '')}</small></span></div>`).join('')}</div>`;
+  }
   function desenhar() {
     if (!dados) return;
     document.getElementById('a-ontem').className = vista === 'ontem' ? 'on' : '';
@@ -110,9 +116,7 @@
       const med = ls.length ? ls.reduce((a, x) => a + Number(x.media || 0), 0) / ls.length : null;
       k.innerHTML = `${ontem ? `<div class="kpi"><span>Dia anterior</span><b style="font-size:3.4vh;text-transform:capitalize">${esc(dt)}</b></div>` : ''}<div class="kpi"><span>Média ${ontem ? 'do dia anterior' : 'de hoje'}</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
         <div class="kpi"><span>Operadores</span><b>${ls.length}</b></div><div class="kpi"><span>Peças lançadas</span><b>${num(ls.reduce((a, x) => a + Number(x.pecas || 0), 0))}</b></div>`;
-      c.innerHTML = ls.length ? `<table><thead><tr><th>Cód.</th>${fx.map(f => `<th>${f.replace(':00', 'h').replace(':', 'h')}</th>`).join('')}<th>Média</th></tr></thead>
-        <tbody>${ls.map(o => `<tr><td class="cod">${esc(o.codigo)}</td>${fx.map(f => { const v = o.faixas ? o.faixas[f] : null; return `<td class="${v == null ? 'vazio' : cls(v)}">${v == null ? '–' : pct(v)}</td>`; }).join('')}
-          <td class="med ${cls(o.media)}">${pct(o.media, 1)}</td></tr>`).join('')}</tbody></table>`
+      c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, sub: o.falta ? 'falta' : `${num(o.pecas)} peças` })))
         : `<div class="aviso">${ontem ? 'Sem apontamentos no dia anterior.' : 'Ainda não há apontamentos lançados hoje.'}</div>`;
     } else {
       const ls = (dados.mes || []).filter(o => o.media != null);
@@ -121,9 +125,7 @@
       const mes = new Date(dados.hoje + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long' }).toUpperCase() + '/' + dados.hoje.slice(0, 4);
       k.innerHTML = `<div class="kpi"><span>Média do mês</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
         <div class="kpi"><span>Dias trabalhados</span><b>${dados.dias_mes || 0}</b></div><div class="kpi"><span>Mês</span><b style="font-size:3.6vh">${mes}</b></div>`;
-      c.innerHTML = ls.length ? `<div class="barras">${ls.slice(0, 14).map(o => `<div class="barra"><span class="c">${esc(o.codigo)}</span>
-          <div class="t"><i style="width:${Math.min(100, o.media / max * 100)}%;background:${cor(o.media)}"></i><span class="meta" style="left:${100 / max}%"></span></div>
-          <span class="v">${pct(o.media, 1)}<small>${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}</small></span></div>`).join('')}</div>`
+      c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, sub: `${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}` })))
         : '<div class="aviso">Sem apontamentos no mês.</div>';
     }
   }
