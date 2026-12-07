@@ -58,13 +58,13 @@
   <header>
     <img src="img/logo-gms.png" alt="GMS">
     <h1>PAINEL PRODUÇÃO GMS<small id="sub">Eficiência da produção interna</small></h1>
-    <div class="abas"><span id="a-dia" data-v="dia">HOJE</span><span id="a-mes" data-v="mes">MÊS</span><span id="a-auto" data-v="auto">AUTO</span></div>
+    <div class="abas"><span id="a-ontem" data-v="ontem">ONTEM</span><span id="a-dia" data-v="dia">HOJE</span><span id="a-mes" data-v="mes">MÊS</span><span id="a-auto" data-v="auto">AUTO</span></div>
     <div class="relogio" id="relogio">--:--<small id="data"></small></div>
   </header>
   <div class="progresso" id="progresso"><i id="prog"></i><span id="prog-txt"></span></div>
   <div class="kpis" id="kpis"></div>
   <div class="corpo" id="corpo"><div class="aviso">Carregando…</div></div>
-  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado · falta = 0% · hora extra não entra <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
+  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado · falta = 0% · fora do expediente não entra <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
 </div>
 <script>
   const URL_SB = 'https://swledaccsxcqpffjvtdh.supabase.co', CHAVE_PUB = 'sb_publishable_CP90sN-553zB3BfUW05NTA_S5ZVPNrP';
@@ -72,7 +72,7 @@
   const params = new URLSearchParams(location.search);
   const TROCA = (Number(params.get('troca')) || 30) * 1000;      // troca HOJE/MÊS a cada 30 s
   const ATUALIZA = (Number(params.get('atualiza')) || 60) * 1000; // busca dados a cada 60 s
-  let dados = null, vista = params.get('vista') || 'dia', fixa = !!params.get('vista');
+  let dados = null, vista = params.get('vista') || 'ontem', fixa = !!params.get('vista');
   const pct = (v, d = 0) => v == null ? '' : (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
   const cls = (v) => v == null ? 'vazio' : v >= 1 ? 'ok' : v >= .8 ? 'al' : 'er';
   const cor = (v) => v >= 1 ? '#22c55e' : v >= .8 ? '#f59e0b' : '#ef4444';
@@ -98,19 +98,22 @@
   }
   function desenhar() {
     if (!dados) return;
+    document.getElementById('a-ontem').className = vista === 'ontem' ? 'on' : '';
     document.getElementById('a-dia').className = vista === 'dia' ? 'on' : '';
     document.getElementById('a-mes').className = vista === 'mes' ? 'on' : '';
     document.getElementById('a-auto').className = fixa ? '' : 'auto';
     const k = document.getElementById('kpis'), c = document.getElementById('corpo');
-    if (vista === 'dia') {
-      const ls = dados.dia || [], fx = dados.faixas || [];
+    if (vista === 'dia' || vista === 'ontem') {
+      const ontem = vista === 'ontem';
+      const ls = (ontem ? dados.ontem : dados.dia) || [], fx = dados.faixas || [];
+      const dt = ontem && dados.ontem_data ? new Date(dados.ontem_data + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) : '';
       const med = ls.length ? ls.reduce((a, x) => a + Number(x.media || 0), 0) / ls.length : null;
-      k.innerHTML = `<div class="kpi"><span>Média do dia</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
+      k.innerHTML = `${ontem ? `<div class="kpi"><span>Dia anterior</span><b style="font-size:3.4vh;text-transform:capitalize">${esc(dt)}</b></div>` : ''}<div class="kpi"><span>Média ${ontem ? 'do dia anterior' : 'de hoje'}</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
         <div class="kpi"><span>Operadores</span><b>${ls.length}</b></div><div class="kpi"><span>Peças lançadas</span><b>${num(ls.reduce((a, x) => a + Number(x.pecas || 0), 0))}</b></div>`;
       c.innerHTML = ls.length ? `<table><thead><tr><th>Cód.</th>${fx.map(f => `<th>${f.replace(':00', 'h').replace(':', 'h')}</th>`).join('')}<th>Média</th></tr></thead>
         <tbody>${ls.map(o => `<tr><td class="cod">${esc(o.codigo)}</td>${fx.map(f => { const v = o.faixas ? o.faixas[f] : null; return `<td class="${v == null ? 'vazio' : cls(v)}">${v == null ? '–' : pct(v)}</td>`; }).join('')}
           <td class="med ${cls(o.media)}">${pct(o.media, 1)}</td></tr>`).join('')}</tbody></table>`
-        : '<div class="aviso">Ainda não há apontamentos lançados hoje.</div>';
+        : `<div class="aviso">${ontem ? 'Sem apontamentos no dia anterior.' : 'Ainda não há apontamentos lançados hoje.'}</div>`;
     } else {
       const ls = (dados.mes || []).filter(o => o.media != null);
       const med = ls.length ? ls.reduce((a, x) => a + Number(x.media), 0) / ls.length : null;
@@ -138,10 +141,11 @@
     void b.offsetWidth; // reinicia a animação
     b.style.transition = `width ${TROCA}ms linear`; b.style.width = '100%';
   };
-  const alternar = () => { clearInterval(timer); timer = fixa ? null : setInterval(() => { vista = vista === 'dia' ? 'mes' : 'dia'; desenhar(); barra(); }, TROCA); barra(); };
+  const alternar = () => { clearInterval(timer); timer = fixa ? null : setInterval(() => { const ordem = ['ontem', 'dia', 'mes']; vista = ordem[(ordem.indexOf(vista) + 1) % ordem.length]; desenhar(); barra(); }, TROCA); barra(); };
   const escolher = (v) => { if (v === 'auto') { fixa = false; } else { fixa = true; vista = v; } alternar(); desenhar(); };
   document.querySelectorAll('.abas [data-v]').forEach(b => b.addEventListener('click', () => escolher(b.dataset.v)));
-  document.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') escolher('mes'); else if (e.key === 'ArrowLeft') escolher('dia'); else if (e.key === 'Enter') escolher('auto'); });
+  document.addEventListener('keydown', (e) => { const ordem = ['ontem', 'dia', 'mes']; const i = ordem.indexOf(vista);
+    if (e.key === 'ArrowRight') escolher(ordem[Math.min(2, i + 1)]); else if (e.key === 'ArrowLeft') escolher(ordem[Math.max(0, i - 1)]); else if (e.key === 'Enter') escolher('auto'); });
   alternar();
 </script>
 </body>

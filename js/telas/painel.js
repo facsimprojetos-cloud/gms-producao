@@ -96,6 +96,7 @@ async function carregar(el) {
       <p class="muted peq" style="margin-top:8px">Mesma conta do Relatório de produção do dia: só conta o que saiu da travete; nos conjuntos vale o menor número entre as partes (ex.: 20 sutiãs e 50 calcinhas = 20 conjuntos).</p>
       <div class="card" style="margin-top:8px"><h2>Produção finalizada por dia</h2>${barrasDia(p.por_dia)}</div>
       <div class="card" style="margin-top:14px"><h2>Produção finalizada por modelo</h2>${ranking(p.por_modelo, 'm', 'q', 20)}</div>
+      ${foraExpediente(r.fora)}
       <div class="card" style="margin-top:14px" id="ef-hoje"><h2>Eficiência de hoje por operador</h2><div class="vazio">Carregando…</div></div>
       <div class="card" style="margin-top:14px" id="ef-per"><h2>Eficiência no período por operador</h2><div class="vazio">Carregando…</div></div>`;
     eficienciaOperadores(alvo);
@@ -176,7 +177,7 @@ async function eficienciaOperadores(alvo) {
         <span class="pg-nome">${rot(o)}</span>
         <div class="pg-trilho" style="position:relative"><div class="pg-fill ef-${corEf(o.media)}" style="width:${(o.media || 0) / max * 100}%"></div><span class="ef-meta" style="left:${100 / max}%"></span></div>
         <b>${pct(o.media)}</b><span class="peq muted pg-ext">${o.dias} dia(s)${o.faltas ? ` · <span style="color:#b91c1c">${o.faltas} falta(s)</span>` : ''}</span></div>`).join('')}</div>
-      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), falta integral conta 0%; hora extra (depois das 17h30 seg–qui, depois das 13h na sexta, fim de semana) não entra — mesma conta da TV.</p>`
+      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), falta integral conta 0%; produção fora do expediente (depois das 17h30 seg–qui, depois das 13h na sexta, fim de semana) não entra — mesma conta da TV.</p>`
       : '<div class="vazio">Sem apontamentos no período.</div>'}`;
   alvo.querySelectorAll('[data-op]').forEach(x => x.onclick = () => lancamentosOperador(x.dataset.op, x.dataset.nome, x.dataset.de, x.dataset.ate));
 }
@@ -189,7 +190,7 @@ async function lancamentosOperador(opId, nome, ini, fim) {
   const dias = new Map(((ind.data) || []).filter(d => String(d.operador_id) === String(opId)).map(d => [d.data, d]));
   const porDia = new Map(); ls.forEach(a => { if (!porDia.has(a.data)) porDia.set(a.data, []); porDia.get(a.data).push(a); });
   const efc = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', corEf(v));
-  // hora extra: começou depois das 17h30 (seg–qui), 13h (sex) ou fim de semana — não entra no indicador
+  // fora do expediente: começou depois das 17h30 (seg–qui), 13h (sex) ou fim de semana — não entra no indicador
   const extra = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), ini = (a.inicio || '').slice(0, 5);
     return dw === 0 || dw === 6 || (ini && (dw === 5 ? ini >= '13:00' : ini >= '17:30')); };
   modal({ titulo: `Lançamentos — ${nome}`, largo: true,
@@ -197,8 +198,23 @@ async function lancamentosOperador(opId, nome, ini, fim) {
       ${[...porDia.entries()].map(([d, as]) => { const i = dias.get(d) || {};
         return `<h3 style="margin:14px 0 4px">${data(d)} <span class="muted peq">média do dia ${i.media != null ? num(i.media * 100, 1) + '%' : '—'} · relatório mensal ${i.media_t != null ? num(i.media_t * 100, 1) + '%' : '—'}${i.falta ? ' · FALTA INTEGRAL' : ''}</span></h3>
         <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th class="n">Min</th><th class="n">Meta/h</th><th class="n">Meta</th><th class="n">Efic.</th><th>Obs.</th></tr></thead>
-        <tbody>${as.map(a => `<tr${extra(a) ? ' style="opacity:.6"' : ''}><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}${extra(a) ? ' ' + chip('hora extra', 'alerta') : ''}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
+        <tbody>${as.map(a => `<tr${extra(a) ? ' style="opacity:.6"' : ''}><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}${extra(a) ? ' ' + chip('fora do expediente', 'alerta') : ''}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
           <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.meta ?? ''}</td>
           <td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${efc(a.eficiencia)}</td><td class="peq">${h(a.obs || '')}</td></tr>`).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Sem lançamentos.</div>'}`,
     botoes: [{ texto: 'Fechar' }] });
+}
+
+// ---------------- Produção fora do expediente (avaliar se compensa) ----------------
+function foraExpediente(f) {
+  if (!f) return '';
+  const cor = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= .8 ? 'alerta' : 'erro';
+  return `<div class="card" style="margin-top:14px"><h2>Produção fora do expediente <span class="muted peq">depois das 17h30 (seg–qui), depois das 13h (sex) e sábado/domingo — não entra no indicador nem na produção acima</span></h2>
+    ${f.lancamentos ? `<div class="grade g4" style="margin-top:8px">${kpi('Peças finalizadas', num(f.finalizada), '', 'saíram da travete fora do expediente')}
+      ${kpi('Horas trabalhadas', num(f.horas, 1) + ' h', '', `${f.dias} dia(s) · ${num(f.lancamentos)} lançamento(s)`)}
+      ${kpi('Peças por hora', num(f.horas ? f.finalizada / f.horas : 0, 1), '', 'finalizadas ÷ horas fora do expediente')}
+      ${kpi('Eficiência', pct(f.eficiencia), cor(f.eficiencia), 'realizado ÷ meta do tempo fora do expediente')}</div>
+    <div class="grade g2" style="margin-top:12px"><div><h3>Finalizadas por dia</h3>${barrasDia(f.por_dia)}</div>
+      <div><h3>Por operador</h3><div class="tabela-wrap"><table><thead><tr><th>Operador</th><th class="n">Dias</th><th class="n">Horas</th><th class="n">Peças (todas as operações)</th><th class="n">Eficiência</th></tr></thead>
+      <tbody>${f.por_operador.map(o => `<tr class="clic" data-op="${o.id}" data-de="${de}" data-ate="${ate}" data-nome="${h(o.op)}"><td><b>${h(o.codigo || '')}</b> ${h(o.op)}</td><td class="n">${o.dias}</td><td class="n">${num(o.horas, 1)}</td><td class="n">${num(o.pecas)}</td>
+        <td class="n">${o.ef == null ? '' : chip(pct(o.ef), cor(o.ef))}</td></tr>`).join('')}</tbody></table></div></div></div>` : '<div class="vazio">Nenhum lançamento fora do expediente no período.</div>'}</div>`;
 }
