@@ -277,21 +277,25 @@ async function lancar(alvo, el, edicao = null) {
 
 // lançamentos do dia para o login do apontador (sem meta e eficiência)
 function tabelaSimples(lista, comData = false) {
-  return `<div class="tabela-wrap"><table><thead><tr>${comData ? '<th>Data</th>' : ''}<th>Hora</th><th>Operador</th><th>Produto</th><th>Função</th><th>Cor</th><th>Tam.</th><th>Lote</th><th>Início–fim</th><th class="n">Peças</th></tr></thead>
-    <tbody>${lista.map(a => `<tr>${comData ? `<td>${data(a.data)}</td>` : ''}<td>${h((a.hora || '').slice(0, 5))}</td><td>${h(a.operador)}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
-      <td>${h(a.lote || '')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td class="n forte">${num(a.realizado)}</td></tr>`).join('') || `<tr><td colspan="${comData ? 10 : 9}" class="vazio">${comData ? 'Nenhum lançamento no período.' : 'Nenhum lançamento hoje.'}</td></tr>`}</tbody></table></div>`;
+  // ordem: data, operador, início–fim, lote, produto, processo, cor, tamanho, qtd, observação
+  return `<div class="tabela-wrap"><table><thead><tr>${comData ? '<th>Data</th>' : ''}<th>Operador</th><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th>Observação</th></tr></thead>
+    <tbody>${lista.map(a => `<tr>${comData ? `<td>${data(a.data)}</td>` : ''}<td>${h(a.operador)}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
+      <td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
+      <td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}</td></tr>`).join('') || `<tr><td colspan="${comData ? 10 : 9}" class="vazio">${comData ? 'Nenhum lançamento no período.' : 'Nenhum lançamento hoje.'}</td></tr>`}</tbody></table></div>`;
 }
 
 // ---------------- Lista ----------------
 function tabela(lista, acoes) {
-  return `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Hora</th><th>Operador</th><th>Produto</th><th>Função</th><th>Cor</th><th>Tam.</th><th>Lote</th>
-    <th>Início–fim</th><th class="n">Min</th><th class="n">Meta/h</th><th class="n">Meta</th><th class="n">Real.</th><th class="n">Efic.</th><th>Origem</th>${acoes ? '<th></th>' : ''}</tr></thead>
-    <tbody>${lista.map(a => `<tr><td>${data(a.data)}</td><td>${h((a.hora || '').slice(0, 5))}</td><td>${h(a.operador)}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td>
-      <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td>${h(a.lote || '')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
-      <td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.meta ?? ''}</td><td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n forte">${num(a.realizado)}</td>
+  // mesma ordem do apontamento (data na frente); depois as colunas de meta e eficiência
+  return `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Operador</th><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th>
+    <th class="n">Qtd</th><th>Observação</th><th class="n">Min</th><th class="n">Meta/h</th><th class="n">Meta</th><th class="n">Efic.</th><th>Origem</th>${acoes ? '<th></th>' : ''}</tr></thead>
+    <tbody>${lista.map(a => `<tr><td>${data(a.data)}</td><td>${h(a.operador)}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
+      <td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
+      <td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}</td>
+      <td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.meta ?? ''}</td><td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td>
       <td class="n">${a.eficiencia != null ? chip(num(a.eficiencia * 100, 1) + '%', a.eficiencia >= 1 ? 'ok' : a.eficiencia >= 0.8 ? 'alerta' : 'erro') : ''}</td>
       <td class="peq">${h(a.origem || '')}</td>
-      ${acoes ? `<td><div class="acoes">${tem('supervisor') && !a.importado ? `<button class="btn peq" data-ed="${a.id}">✏️</button>` : ''}${tem('supervisor') ? `<button class="btn peq perigo" data-ex="${a.id}">🗑</button>` : ''}</div></td>` : ''}</tr>`).join('')
+      ${acoes ? `<td><div class="acoes">${tem('supervisor') ? `<button class="btn peq" data-ed="${a.id}">✏️</button><button class="btn peq perigo" data-ex="${a.id}">🗑</button>` : ''}</div></td>` : ''}</tr>`).join('')
       || `<tr><td colspan="${acoes ? 16 : 15}" class="vazio">Nenhum lançamento.</td></tr>`}</tbody></table></div>`;
 }
 
