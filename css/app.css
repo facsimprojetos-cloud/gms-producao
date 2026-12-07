@@ -332,3 +332,4 @@ table.grade-rua th{background:#f6f7f6;font-size:.75rem}
 #impressao .rel-prod th,#impressao .rel-prod td{border:1px solid #999;padding:2px 6px}
 #impressao .rel-prod th{background:#eee}#impressao .rel-prod .n{text-align:right}
 #impressao .rel-prod small{font-size:8px;color:#444}
+.folha-ap .fl-obs{min-width:140px}

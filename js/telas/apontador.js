@@ -28,12 +28,13 @@ export async function render(el, rota) {
       render(el, rota); });
     return abaHist === 'aud' ? auditoria(el.querySelector('#alvo'), el) : lista(el.querySelector('#alvo'), el);
   }
-  if (!['folha', 'hoje', 'indicador', 'mensal'].includes(aba) || (apont && !['folha', 'hoje'].includes(aba))) aba = 'folha';
+  if (!['folha', 'hoje', 'edicao', 'indicador', 'mensal'].includes(aba) || (apont && !['folha', 'hoje', 'edicao'].includes(aba))) aba = 'folha';
   el.innerHTML = `
     <div class="cab"><div><h1>${apont ? 'Apontamento' : 'Apontador'}</h1><p>Folha de produção diária: escolha a data e o operador e preencha uma linha por apontamento.</p></div></div>
     <div class="abas">
       <button data-a="folha" class="${aba === 'folha' ? 'ativo' : ''}">Apontamento</button>
       <button data-a="hoje" class="${aba === 'hoje' ? 'ativo' : ''}">Lançados hoje</button>
+      <button data-a="edicao" class="${aba === 'edicao' ? 'ativo' : ''}">Edição</button>
       ${apont ? '' : `<button data-a="indicador" class="${aba === 'indicador' ? 'ativo' : ''}">Indicador</button>
       <button data-a="mensal" class="${aba === 'mensal' ? 'ativo' : ''}">Mensal</button>`}
     </div>
@@ -41,6 +42,7 @@ export async function render(el, rota) {
   el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { aba = b.dataset.a; render(el, rota); });
   const alvo = el.querySelector('#alvo');
   if (aba === 'hoje') return lancadosDia(alvo, el);
+  if (aba === 'edicao') return edicaoDia(alvo, el);
   if (aba === 'indicador') return indicador(alvo, el);
   if (aba === 'mensal') return mensal(alvo, el);
   if (!(apont || tem('producao'))) { alvo.innerHTML = '<div class="card">Lançar apontamento exige o perfil Produção.</div>'; return; }
@@ -49,7 +51,7 @@ export async function render(el, rota) {
 
 // ---------------- Folha de produção diária (lançar várias linhas) ----------------
 let folhaEstado = null; // { data, operador, linhas: [...] } — mantém o que foi digitado ao trocar de aba
-const linhaVazia = (base = {}) => ({ inicio: '', fim: '', lote: '', produto: '', funcao: '', cor: '', tamanho: '', qtd: '', ...base, ok: false, erro: '' });
+const linhaVazia = (base = {}) => ({ inicio: '', fim: '', lote: '', produto: '', funcao: '', cor: '', tamanho: '', qtd: '', obs: '', ...base, ok: false, erro: '' });
 
 async function folha(alvo, el) {
   const { cad, horarios, roteiro, lotes } = await dadosLancamento();
@@ -80,6 +82,7 @@ async function folha(alvo, el) {
       <td class="fl-cor"><select data-k="cor" ${l.ok ? 'disabled' : ''}>${opt(cores, l.cor)}</select></td>
       <td><select data-k="tamanho" data-nobusca ${l.ok ? 'disabled' : ''}>${opt(tams, l.tamanho)}</select></td>
       <td><input type="number" class="inp num" data-k="qtd" min="0" step="1" value="${h(l.qtd)}" ${l.ok ? 'disabled' : ''}></td>
+      <td class="fl-obs"><input class="inp" data-k="obs" value="${h(l.obs || '')}" placeholder="Obs." ${l.ok ? 'disabled' : ''}></td>
       <td class="fl-acoes">${l.ok ? '<span class="chip ok">✓ lançado</span>' : `<button class="btn peq" data-dup="${i}" title="Duplicar: repete lote, produto, cor e tamanho">⧉</button><button class="btn peq" data-del="${i}" title="Limpar a linha">✕</button>`}
         ${l.erro ? `<div class="fl-msg">${h(l.erro)}</div>` : ''}</td></tr>`;
   alvo.innerHTML = `
@@ -90,7 +93,7 @@ async function folha(alvo, el) {
         <div class="campo"><span>&nbsp;</span><span class="muted peq" id="f-resumo"></span></div>
       </div>
       <datalist id="dl-lotes">${lotes.map(l => `<option value="${h(l.lote)}">`).join('')}</datalist>
-      <div class="tabela-wrap" style="margin-top:10px"><table class="folha-ap"><thead><tr><th>#</th><th>Início</th><th>Fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th></th></tr></thead>
+      <div class="tabela-wrap" style="margin-top:10px"><table class="folha-ap"><thead><tr><th>#</th><th>Início</th><th>Fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th>Observação</th><th></th></tr></thead>
         <tbody>${E.linhas.map(linhaHtml).join('')}</tbody></table></div>
       <div class="acoes" style="margin-top:10px;justify-content:space-between">
         <div class="acoes"><button class="btn" id="f-mais">+ Linha em branco</button><button class="btn" id="f-nova">Nova folha</button></div>
@@ -141,7 +144,7 @@ async function folha(alvo, el) {
       const { data: r, error } = await db.rpc('salvar_apontamento_hora', {
         p_id: null, p_data: E.data, p_hora: faixaDe(l.inicio), p_operador_id: +E.operador, p_produto_id: +l.produto,
         p_cor_id: l.cor ? +l.cor : null, p_tamanho_id: l.tamanho ? +l.tamanho : null, p_processo_id: +l.funcao, p_lote: l.lote.trim() || null,
-        p_inicio: l.inicio, p_fim: l.fim, p_realizado: +l.qtd, p_obs: null });
+        p_inicio: l.inicio, p_fim: l.fim, p_realizado: +l.qtd, p_obs: (l.obs || '').trim() || null });
       if (error) l.erro = msgErro(error); else { l.ok = true; l.erro = ''; ok++; }
     }
     toast(`${ok} de ${pend.length} linha(s) lançada(s).`, ok === pend.length ? 'ok' : 'erro');
@@ -202,7 +205,7 @@ async function lancar(alvo, el, edicao = null) {
   const opt = (lista, atual, rot = 'nome') => '<option value="">Selecione…</option>' + lista.map(x => `<option value="${x.id}" ${String(x.id) === String(atual ?? '') ? 'selected' : ''}>${h(x[rot])}</option>`).join('');
   alvo.innerHTML = `
     <div class="card">
-      ${edicao ? '<div class="aviso-box">Alterando um lançamento (perfil supervisor).</div>' : ''}
+      ${edicao ? '<div class="aviso-box">Alterando um lançamento.</div>' : ''}
       <form id="fa" class="grade g2">
         <label class="campo">Data<input type="date" name="data" value="${h(v.data)}" required></label>
         <label class="campo">Hora (faixa)<select name="hora" required>${horarios.map(x => `<option ${x.hora.slice(0, 5) === String(v.hora || '').slice(0, 5) ? 'selected' : ''}>${x.hora.slice(0, 5)}</option>`).join('')}</select></label>
@@ -251,7 +254,7 @@ async function lancar(alvo, el, edicao = null) {
   montarFuncoes();
   f.elements.produto.onchange = () => { montarFuncoes(); previa(); };
   f.oninput = previa; previa();
-  alvo.querySelector('#cancelar')?.addEventListener('click', () => render(el, { hash: '#/apontamentos' }));
+  alvo.querySelector('#cancelar')?.addEventListener('click', () => edicao && edicao._voltar ? edicao._voltar() : render(el, { hash: '#/apontamentos' }));
   alvo.querySelector('#salvar').onclick = async () => {
     if (!f.reportValidity()) return;
     const o = Object.fromEntries(new FormData(f));
@@ -262,7 +265,7 @@ async function lancar(alvo, el, edicao = null) {
     if (!r) return;
     if (soApontador()) toast(`Lançado: ${num(+o.realizado)} peça(s).${r.pronto_criado ? ' Enviado para Peças prontas.' : ''}`, 'ok'); else
     toast(`Lançado: meta ${r.meta}, eficiência ${r.eficiencia != null ? num(r.eficiencia * 100, 2) + '%' : '—'}${r.pronto_criado ? ' · enviado para Peças prontas' : ''}`, 'ok');
-    if (edicao) { location.hash = '#/apontamentos'; return render(el, { hash: '#/apontamentos' }); }
+    if (edicao) { if (edicao._voltar) return edicao._voltar(); location.hash = '#/apontamentos'; return render(el, { hash: '#/apontamentos' }); }
     ultimo = { data: o.data, hora: o.hora, operador: o.operador, produto: o.produto, funcao: o.funcao, lote: o.lote, cor: o.cor, tamanho: o.tamanho, inicio: o.fim };
     render(el);
   };
@@ -440,4 +443,40 @@ async function auditoria(alvo, el) {
     const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai do apontador e do indicador. Fica registrado na auditoria.');
     if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: b.dataset.ex, p_motivo: motivo })) { toast('Excluído.', 'ok'); auditoria(alvo, el); }
   });
+}
+
+// ---------------- Edição: busca dia + operador e edita linha a linha ----------------
+let edDia = '', edOper = '';
+async function edicaoDia(alvo, el) {
+  if (!edDia) edDia = hojeISO();
+  const apont = soApontador(), sup = tem('supervisor');
+  const cad = await cadastros(db);
+  const ops = cad.operadores.filter(o => o.ativo !== false || String(o.id) === String(edOper));
+  alvo.innerHTML = `<div class="card"><div class="grade g3">
+      <label class="campo">Data<input type="date" id="ed-dia" value="${h(edDia)}" max="${hojeISO()}"></label>
+      <label class="campo">Operador<select id="ed-op"><option value="">Selecione…</option>${ops.map(o => `<option value="${o.id}" ${String(o.id) === String(edOper) ? 'selected' : ''}>${h(o.nome)}</option>`).join('')}</select></label>
+    </div></div><div id="ed-lista"></div>`;
+  const carregar = async () => {
+    const box = alvo.querySelector('#ed-lista');
+    if (!edOper) { box.innerHTML = '<div class="vazio">Escolha a data e o operador.</div>'; return; }
+    box.innerHTML = '<div class="vazio">Carregando…</div>';
+    const ls = await ler(db.from('v_apontamentos_lancados').select('*').eq('data', edDia).eq('operador_id', +edOper).order('inicio').order('hora'));
+    const podeEditar = (a) => sup || !a.importado;
+    box.innerHTML = `<p class="muted peq">${num(ls.length)} lançamento(s) · ${num(ls.reduce((s, a) => s + a.realizado, 0))} peças</p>
+      <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th>Observação</th><th></th></tr></thead>
+      <tbody>${ls.map(a => `<tr><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
+        <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}</td>
+        <td>${podeEditar(a) ? `<button class="btn peq" data-ed="${a.id}">✏️ Editar</button>` : '<span class="muted peq" title="Importado do AppSheet: só a supervisão altera">AppSheet</span>'}</td></tr>`).join('')
+        || '<tr><td colspan="9" class="vazio">Nenhum lançamento deste operador neste dia.</td></tr>'}</tbody></table></div>`;
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
+      const a = ls.find(x => x.id === b.dataset.ed);
+      lancar(alvo, el, { id: a.id, data: a.data, hora: a.hora, operador: a.operador_id, produto: a.produto_id, funcao: a.processo_id, lote: a.lote,
+        cor: a.cor_id, tamanho: a.tamanho_id, inicio: a.inicio, fim: a.fim, realizado: a.realizado, obs: a.obs, _voltar: () => edicaoDia(alvo, el) });
+    });
+  };
+  let tmr;
+  alvo.querySelector('#ed-dia').addEventListener('input', (e) => { clearTimeout(tmr); const v = e.target.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '2020-01-01') return; tmr = setTimeout(() => { edDia = v; carregar(); }, 700); });
+  alvo.querySelector('#ed-op').onchange = (e) => { edOper = e.target.value; carregar(); };
+  carregar();
 }
