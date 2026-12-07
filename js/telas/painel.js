@@ -189,12 +189,15 @@ async function lancamentosOperador(opId, nome, ini, fim) {
   const dias = new Map(((ind.data) || []).filter(d => String(d.operador_id) === String(opId)).map(d => [d.data, d]));
   const porDia = new Map(); ls.forEach(a => { if (!porDia.has(a.data)) porDia.set(a.data, []); porDia.get(a.data).push(a); });
   const efc = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', corEf(v));
+  // hora extra: começou depois das 17h30 (seg–qui), 13h (sex) ou fim de semana — não entra no indicador
+  const extra = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), ini = (a.inicio || '').slice(0, 5);
+    return dw === 0 || dw === 6 || (ini && (dw === 5 ? ini >= '13:00' : ini >= '17:30')); };
   modal({ titulo: `Lançamentos — ${nome}`, largo: true,
     corpo: `<p class="muted peq">${data(ini)}${ini !== fim ? ` a ${data(fim)}` : ''} · ${num(ls.length)} lançamento(s) · ${num(ls.reduce((a, x) => a + x.realizado, 0))} peças</p>
       ${[...porDia.entries()].map(([d, as]) => { const i = dias.get(d) || {};
         return `<h3 style="margin:14px 0 4px">${data(d)} <span class="muted peq">média do dia ${i.media != null ? num(i.media * 100, 1) + '%' : '—'} · relatório mensal ${i.media_t != null ? num(i.media_t * 100, 1) + '%' : '—'}${i.falta ? ' · FALTA INTEGRAL' : ''}</span></h3>
         <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th class="n">Min</th><th class="n">Meta/h</th><th class="n">Meta</th><th class="n">Efic.</th><th>Obs.</th></tr></thead>
-        <tbody>${as.map(a => `<tr><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
+        <tbody>${as.map(a => `<tr${extra(a) ? ' style="opacity:.6"' : ''}><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}${extra(a) ? ' ' + chip('hora extra', 'alerta') : ''}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
           <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.meta ?? ''}</td>
           <td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${efc(a.eficiencia)}</td><td class="peq">${h(a.obs || '')}</td></tr>`).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Sem lançamentos.</div>'}`,
     botoes: [{ texto: 'Fechar' }] });
