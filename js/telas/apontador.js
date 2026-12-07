@@ -7,7 +7,7 @@ import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto,
 // eficiência = realizado ÷ meta da hora; saldo = realizado − meta da hora. Travete com produção vai para Peças prontas.
 
 let aba = 'folha';
-let fData = hojeISO(), fAte = hojeISO(), fOper = '', busca = '';
+let fData = hojeISO(), fAte = hojeISO(), fOper = '', busca = '', fProd = '', fCor = '';
 let mes = hojeISO().slice(0, 7);
 let abaHist = 'hist', limiteAud = 130; // Histórico: abas Histórico / Auditoria (auditoria só administrativo)
 let ultimo = {}; // mantém operador/produto/lote entre lançamentos seguidos
@@ -205,7 +205,7 @@ async function lancar(alvo, el, edicao = null) {
   const opt = (lista, atual, rot = 'nome') => '<option value="">Selecione…</option>' + lista.map(x => `<option value="${x.id}" ${String(x.id) === String(atual ?? '') ? 'selected' : ''}>${h(x[rot])}</option>`).join('');
   alvo.innerHTML = `
     <div class="card">
-      ${edicao ? '<div class="aviso-box">Alterando um lançamento.</div>' : ''}
+      ${edicao ? `<div class="aviso-box">${edicao.id ? 'Alterando um lançamento.' : 'Incluindo um lançamento que ficou faltando neste dia.'}</div>` : ''}
       <form id="fa" class="grade g2">
         <label class="campo">Data<input type="date" name="data" value="${h(v.data)}" required></label>
         <label class="campo">Hora (faixa)<select name="hora" required>${horarios.map(x => `<option ${x.hora.slice(0, 5) === String(v.hora || '').slice(0, 5) ? 'selected' : ''}>${x.hora.slice(0, 5)}</option>`).join('')}</select></label>
@@ -221,7 +221,7 @@ async function lancar(alvo, el, edicao = null) {
         <label class="campo">Observação<input name="obs" value="${h(v.obs || '')}"></label>
       </form>
       <div id="previa" class="muted" style="margin:10px 0"></div>
-      <div class="acoes"><button class="btn pri" id="salvar">${edicao ? 'Salvar alteração' : 'Lançar'}</button>${edicao ? '<button class="btn" id="cancelar">Cancelar</button>' : ''}</div>
+      <div class="acoes"><button class="btn pri" id="salvar">${edicao?.id ? 'Salvar alteração' : 'Lançar'}</button>${edicao ? '<button class="btn" id="cancelar">Cancelar</button>' : ''}</div>
     </div>
     ${edicao ? '' : '<h3 style="margin-top:18px">Lançados hoje</h3><div id="hoje"></div>'}`;
   const f = alvo.querySelector('#fa');
@@ -254,6 +254,9 @@ async function lancar(alvo, el, edicao = null) {
   montarFuncoes();
   f.elements.produto.onchange = () => { montarFuncoes(); previa(); };
   f.oninput = previa; previa();
+  // a faixa de hora acompanha o horário de início (última faixa que começa até o início)
+  f.elements.inicio.addEventListener('change', () => { const ini = f.elements.inicio.value; if (!ini) return;
+    const fx = horarios.map(x => x.hora.slice(0, 5)).filter(x => x <= ini).pop(); if (fx) f.elements.hora.value = fx; });
   alvo.querySelector('#cancelar')?.addEventListener('click', () => edicao && edicao._voltar ? edicao._voltar() : render(el, { hash: '#/apontamentos' }));
   alvo.querySelector('#salvar').onclick = async () => {
     if (!f.reportValidity()) return;
@@ -303,11 +306,13 @@ async function lista(alvo, el) {
   // login do apontador lê a view só com as colunas apontadas (sem meta, tempo e eficiência)
   const dados = await ler(db.from(soApontador() ? 'v_apontamentos_lancados' : 'v_apontamentos_hora').select('*').gte('data', fData).lte('data', fAte)
     .order('data', { ascending: false }).order('hora', { ascending: false }).limit(3000));
-  const filtrada = dados.filter(a => (!fOper || a.operador === fOper) && contem(a, ['produto', 'funcao', 'lote', 'cor', 'origem'], busca));
+  const filtrada = dados.filter(a => (!fOper || a.operador === fOper) && (!fProd || a.produto === fProd) && (!fCor || a.cor === fCor)
+    && contem(a, ['produto', 'funcao', 'lote', 'cor', 'origem', 'obs'], busca));
   const tot = filtrada.reduce((s, a) => ({ r: s.r + a.realizado, m: s.m + Number(a.nova_meta || 0) }), { r: 0, m: 0 });
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">De<input type="date" id="fde" value="${fData}"></label><label class="campo">Até<input type="date" id="fate" value="${fAte}"></label>
-      ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}<label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Produto, função, lote…"></label></div>
+      ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}${filtroSel('fpr', 'Produto', distintos(dados, 'produto'), fProd)}${filtroSel('fco', 'Cor', distintos(dados, 'cor'), fCor)}
+      <label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Lote, processo, obs…"></label></div>
     <p class="muted peq">${num(filtrada.length)} lançamentos · realizado ${num(tot.r)}${soApontador() ? '' : ` · meta ${num(tot.m)}`}</p>
     ${soApontador() ? tabelaSimples(filtrada, true) : tabela(filtrada, true)}`;
   // recarrega só a lista (render(el) sem a rota voltava para a tela de apontamento);
@@ -319,6 +324,8 @@ async function lista(alvo, el) {
   alvo.querySelector('#fde').addEventListener('input', aoDigitarData('de'));
   alvo.querySelector('#fate').addEventListener('input', aoDigitarData('ate'));
   alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; lista(alvo, el); };
+  alvo.querySelector('#fpr').onchange = (e) => { fProd = e.target.value; lista(alvo, el); };
+  alvo.querySelector('#fco').onchange = (e) => { fCor = e.target.value; lista(alvo, el); };
   alvo.querySelector('#fb').onchange = (e) => { busca = e.target.value; lista(alvo, el); };
   alvo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
     const a = filtrada.find(x => x.id === b.dataset.ed);
@@ -459,7 +466,11 @@ async function edicaoDia(alvo, el) {
   alvo.innerHTML = `<div class="card"><div class="grade g3">
       <label class="campo">Data<input type="date" id="ed-dia" value="${h(edDia)}" max="${hojeISO()}"></label>
       <label class="campo">Operador<select id="ed-op"><option value="">Selecione…</option>${ops.map(o => `<option value="${o.id}" ${String(o.id) === String(edOper) ? 'selected' : ''}>${h(o.nome)}</option>`).join('')}</select></label>
+      <div class="campo"><span>&nbsp;</span><button class="btn pri" id="ed-add" ${edOper ? '' : 'disabled'}>+ Adicionar linha</button></div>
     </div></div><div id="ed-lista"></div>`;
+  // inclui um lançamento esquecido neste dia, para este operador
+  alvo.querySelector('#ed-add').onclick = () => { if (!edOper) return toast('Escolha o operador.', 'erro');
+    lancar(alvo, el, { data: edDia, operador: edOper, _voltar: () => edicaoDia(alvo, el) }); };
   const carregar = async () => {
     const box = alvo.querySelector('#ed-lista');
     if (!edOper) { box.innerHTML = '<div class="vazio">Escolha a data e o operador.</div>'; return; }
@@ -481,6 +492,6 @@ async function edicaoDia(alvo, el) {
   let tmr;
   alvo.querySelector('#ed-dia').addEventListener('input', (e) => { clearTimeout(tmr); const v = e.target.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '2020-01-01') return; tmr = setTimeout(() => { edDia = v; carregar(); }, 700); });
-  alvo.querySelector('#ed-op').onchange = (e) => { edOper = e.target.value; carregar(); };
+  alvo.querySelector('#ed-op').onchange = (e) => { edOper = e.target.value; alvo.querySelector('#ed-add').disabled = !edOper; carregar(); };
   carregar();
 }
