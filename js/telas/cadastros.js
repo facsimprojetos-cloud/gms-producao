@@ -16,8 +16,11 @@ const TABELAS = {
   cores: { nome: 'Cores', ordem: 'nome', campos: [{ k: 'nome', r: 'Cor', req: true }], colunas: (x) => [h(x.nome)], cab: ['Cor'] },
   tamanhos: { nome: 'Tamanhos', ordem: 'ordem', campos: [{ k: 'nome', r: 'Tamanho', req: true }, { k: 'ordem', r: 'Ordem de exibição', tipo: 'number' }],
     colunas: (x) => [h(x.nome), x.ordem], cab: ['Tamanho', 'Ordem'] },
-  operadores: { nome: 'Operadores internos', ordem: 'nome', campos: [{ k: 'nome', r: 'Nome', req: true }, { k: 'foto_url', r: 'Link da foto' }],
-    colunas: (x) => [h(x.nome)], cab: ['Nome'] },
+  operadores: { nome: 'Operadores internos', ordem: 'nome', campos: [{ k: 'nome', r: 'Nome', req: true },
+    { k: 'codigo', r: 'Código (aparece no painel da TV no lugar do nome)', req: true },
+    { k: 'grupo_almoco', r: 'Horário de almoço', tipo: 'select', opcoes: [['1', 'Grupo 1 — 11h30 às 13h30'], ['2', 'Grupo 2 — 12h30 às 14h30'], ['0', 'Sem horário de almoço']], num: true },
+    { k: 'foto_url', r: 'Link da foto' }],
+    colunas: (x) => [h(x.codigo || ''), h(x.nome), x.grupo_almoco === 1 ? 'Grupo 1 (11h30–13h30)' : x.grupo_almoco === 2 ? 'Grupo 2 (12h30–14h30)' : 'Sem almoço'], cab: ['Código', 'Nome', 'Almoço'] },
   processos: { nome: 'Operações', ordem: 'nome', campos: [{ k: 'nome', r: 'Operação', req: true }], colunas: (x) => [h(x.nome)], cab: ['Operação'] },
   motivos_parada: { nome: 'Motivos de parada', ordem: 'nome', campos: [{ k: 'nome', r: 'Motivo', req: true }, { k: 'duracao_min', r: 'Duração prevista (min)', tipo: 'number' },
     { k: 'produtiva', r: 'Conta como tempo produtivo', tipo: 'bool' }], colunas: (x) => [h(x.nome), x.duracao_min ?? '—', x.produtiva ? 'Sim' : 'Não'], cab: ['Motivo', 'Duração (min)', 'Produtiva'] },
@@ -31,23 +34,26 @@ let aba = 'produtos';
 const t_perfil = (a) => TABELAS[a].perfil;
 let mostrarInativos = false;
 
-export async function render(el) {
-  const t = TABELAS[aba], admin = tem('cadastros') || (t_perfil(aba) && tem(t_perfil(aba)));
+export async function render(el, rota) {
+  const soOper = rota && rota.hash === '#/operadores';   // tela própria do apontador: só operadores internos
+  if (soOper) aba = 'operadores';
+  const t = TABELAS[aba], admin = tem('cadastros') || (soOper && tem('apontador')) || (t_perfil(aba) && tem(t_perfil(aba)));
   let q = db.from(aba).select('*').order(t.ordem);
   if (!mostrarInativos) q = q.eq('ativo', true);
   const lista = await ler(q);
   el.innerHTML = `
-    <div class="cab"><div><h1>Cadastros</h1><p>${admin ? 'Você pode incluir e alterar cadastros.' : 'Consulta (sem permissão de edição).'}</p></div>
+    <div class="cab"><div><h1>${soOper ? 'Operadores internos' : 'Cadastros'}</h1><p>${admin ? 'Você pode incluir e alterar cadastros.' : 'Consulta (sem permissão de edição).'}</p></div>
       ${admin ? `<button class="btn acento" id="novo">+ Novo</button>` : ''}</div>
-    <div class="abas" style="flex-wrap:wrap">${Object.entries(TABELAS).map(([k, v]) => `<button data-a="${k}" class="${aba === k ? 'ativo' : ''}">${v.nome}</button>`).join('')}</div>
+    <div class="abas" style="flex-wrap:wrap;${soOper ? 'display:none' : ''}">${Object.entries(TABELAS).map(([k, v]) => `<button data-a="${k}" class="${aba === k ? 'ativo' : ''}">${v.nome}</button>`).join('')}</div>
     <label class="peq"><input type="checkbox" id="inat" ${mostrarInativos ? 'checked' : ''}> mostrar inativos</label>
     <div class="tabela-wrap" style="margin-top:8px"><table><thead><tr>${t.cab.map(c => `<th>${c}</th>`).join('')}<th>Status</th>${admin ? '<th></th>' : ''}</tr></thead>
       <tbody>${lista.map(x => `<tr>${t.colunas(x).map(c => `<td>${c}</td>`).join('')}<td>${x.ativo ? chip('Ativo', 'ok') : chip('Inativo', 'erro')}</td>
-        ${admin ? `<td><div class="acoes"><button class="btn peq" data-ed="${x.id}">Editar</button><button class="btn peq perigo" data-del="${x.id}">🗑</button></div></td>` : ''}</tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum registro.</td></tr>'}</tbody></table></div>`;
-  el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { aba = b.dataset.a; render(el); });
-  el.querySelector('#inat').onchange = (e) => { mostrarInativos = e.target.checked; render(el); };
-  el.querySelector('#novo')?.addEventListener('click', () => form(null, () => render(el)));
-  el.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => form(lista.find(x => String(x.id) === b.dataset.ed), () => render(el)));
+        ${admin ? `<td><div class="acoes"><button class="btn peq" data-ed="${x.id}">Editar</button>${soOper && !tem('cadastros') ? '' : `<button class="btn peq perigo" data-del="${x.id}">🗑</button>`}</div></td>` : ''}</tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum registro.</td></tr>'}</tbody></table></div>`;
+  const re = () => render(el, rota);
+  el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { aba = b.dataset.a; re(); });
+  el.querySelector('#inat').onchange = (e) => { mostrarInativos = e.target.checked; re(); };
+  el.querySelector('#novo')?.addEventListener('click', () => form(null, re));
+  el.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => form(lista.find(x => String(x.id) === b.dataset.ed), re));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const x = lista.find(r => String(r.id) === b.dataset.del);
     if (!await confirmar('Excluir cadastro', `Excluir <b>${h(x.nome)}</b> de ${t.nome}?`, 'Excluir', 'perigo')) return;
@@ -63,7 +69,8 @@ export async function render(el) {
 
 function campo(c, v) {
   const val = v?.[c.k];
-  if (c.tipo === 'select') return `<label class="campo">${c.r}<select name="${c.k}">${c.opcoes.map(o => `<option ${val === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
+  if (c.tipo === 'select') return `<label class="campo">${c.r}<select name="${c.k}">${c.opcoes.map(o => { const [v, r] = Array.isArray(o) ? o : [o, o];
+    return `<option value="${h(v)}" ${String(val ?? '') === String(v) ? 'selected' : ''}>${h(r)}</option>`; }).join('')}</select></label>`;
   if (c.tipo === 'bool') return `<label class="campo"><input type="checkbox" name="${c.k}" ${val ? 'checked' : ''} style="width:auto;min-height:0"> ${c.r}</label>`;
   return `<label class="campo">${c.r}<input name="${c.k}" ${c.tipo === 'number' ? 'type="number" step="any"' : ''} value="${h(val ?? '')}" ${c.req ? 'required' : ''}></label>`;
 }
@@ -81,9 +88,14 @@ function form(reg, depois) {
         t.campos.forEach(c => {
           if (c.tipo === 'bool') dados[c.k] = f[c.k].checked;
           else if (c.tipo === 'number') dados[c.k] = d[c.k] === '' ? null : Number(d[c.k]);
+          else if (c.num) dados[c.k] = d[c.k] === '' ? null : Number(d[c.k]);
           else dados[c.k] = d[c.k] === '' ? null : d[c.k];
         });
         if (reg) dados.ativo = f.ativo.checked;
+        if (aba === 'operadores' && dados.codigo) {
+          const rep = (await ler(db.from('operadores').select('id,nome').eq('codigo', dados.codigo).eq('ativo', true))).filter(x => !reg || x.id !== reg.id);
+          if (rep.length) { toast(`O código ${dados.codigo} já é de ${rep.map(x => x.nome).join(', ')}. Use outro código.`, 'erro'); return false; }
+        }
         const { error } = reg ? await db.from(aba).update(dados).eq('id', reg.id) : await db.from(aba).insert(dados);
         if (error) { toast(msgErro(error), 'erro'); return false; }
         limparCache(); toast('Salvo.', 'ok'); depois();

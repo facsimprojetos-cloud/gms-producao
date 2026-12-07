@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, SCHEMA, EMPRESA } from './config.js';
 // Versão publicada: muda a cada atualização para o navegador não usar telas antigas do cache
-const VERSAO = '202612071155a'; // atualizar a cada publicação
+const VERSAO = '202612071210b'; // atualizar a cada publicação
 import { h, toast } from './util.js';
 import { ativarBusca } from './busca.js';
 
@@ -32,6 +32,8 @@ const ROTAS = [
   { hash: '#/apontador', nome: 'Apontador', ico: '⏱️', modulo: 'apontador' },
   { hash: '#/apontamentos', nome: 'Histórico de apontamentos', ico: '📋', modulo: 'apontador' },
   { hash: '#/relatorio-dia', nome: 'Relatório de produção do dia', ico: '📊', modulo: 'relatorio_dia' },
+  { hash: '#/operadores', nome: 'Operadores internos', ico: '👤', modulo: 'cadastros', soApont: true },
+  { hash: '#/tv', nome: 'Painel da TV', ico: '📺', modulo: 'tv_link', soApont: true },
   { hash: '#/prontos', nome: 'Peças prontas', ico: '✅', modulo: 'prontos' },
   { grupo: 'Estoque' },
   { hash: '#/sku', nome: 'SKU / Upseller', ico: '🏷️', modulo: 'sku' },
@@ -53,7 +55,7 @@ async function carregarModulo(nome) {
 
 function montarLayout() {
   const app = document.getElementById('app');
-  const itens = ROTAS.filter(r => soApontador() ? ['#/apontador', '#/apontamentos', '#/relatorio-dia'].includes(r.hash) : (!r.perfil || tem(r.perfil))).map(r => r.grupo
+  const itens = ROTAS.filter(r => soApontador() ? ['#/apontador', '#/apontamentos', '#/relatorio-dia', '#/operadores', '#/tv'].includes(r.hash) : (!r.soApont && (!r.perfil || tem(r.perfil)))).map(r => r.grupo
     ? `<div class="grupo">${h(r.grupo)}</div>`
     : `<a href="${r.hash}" data-hash="${r.hash}"><span class="ico">${r.ico}</span>${h(r.nome)}</a>`).join('');
   app.innerHTML = `
@@ -85,7 +87,7 @@ function montarLayout() {
 
 let navSeq = 0;
 async function navegar() {
-  if (soApontador() && !['#/apontador', '#/apontamentos', '#/relatorio-dia'].some(x => (location.hash || '').startsWith(x))) { location.hash = '#/apontador'; return; }
+  if (soApontador() && !['#/apontador', '#/apontamentos', '#/relatorio-dia', '#/operadores', '#/tv'].some(x => (location.hash || '').startsWith(x))) { location.hash = '#/apontador'; return; }
   const hash = location.hash || '#/painel';
   const rota = ROTAS.find(r => r.hash && hash.startsWith(r.hash)) || ROTAS[1];
   document.querySelectorAll('.menu a').forEach(a => a.classList.toggle('ativo', a.dataset.hash === rota.hash));
