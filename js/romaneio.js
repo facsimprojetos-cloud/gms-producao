@@ -71,10 +71,9 @@ async function folhasDoRomaneio(remessaId) {
         <div class="fx-modelo"><span>Modelo</span><b>${h(modelo)}</b></div>
         <div class="fx-total"><span>Total</span><b>${num(total)}</b><small>peças</small></div>
       </div>
-      <div class="fx-infos">
-        ${info('Facção', h(rem.faccao), 'largo')}${info('Contato', h(rem.telefone || ''))}
-        ${info('Endereço', h([rem.endereco, fac?.bairro].filter(Boolean).join(' · ')), 'largo')}${info('Máquinas', h(fac?.maquinas || ''))}
-        ${info('Data de envio', data(rem.data))}${info('Previsão de retorno', data(rem.previsao))}
+      <div class="fx-infos3">
+        ${info('Facção', h(rem.faccao))}${info('Contato', h(rem.telefone || ''))}${info('Máquinas', h(fac?.maquinas || ''))}
+        ${info('Endereço', h([rem.endereco, fac?.bairro].filter(Boolean).join(' · ')))}${info('Data de envio', data(rem.data))}${info('Previsão de retorno', data(rem.previsao))}
       </div>
       <h3 class="fx-sec">Peças por cor e tamanho</h3>
       <table class="fx-tab"><thead><tr><th class="esq">Cor</th>${tams.map(t => `<th>${h(t)}</th>`).join('')}<th>Total</th></tr></thead>
@@ -90,7 +89,8 @@ async function folhasDoRomaneio(remessaId) {
       ${rem.obs ? `<div class="fx-obs"><b>Observação:</b> ${h(rem.obs)}</div>` : ''}
       <footer class="fx-assin"><div>Entregue por</div><div>Recebido por (facção)</div><div class="curto">Data ____/____/______</div></footer>
     </section>`;
-    return via('1ª via · Empresa') + via('2ª via · Facção');
+    // as duas vias numa folha A4 só (metade de cima empresa, metade de baixo facção)
+    return `<div class="fx-folha">${via('1ª via · Empresa')}<div class="fx-corte">✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -</div>${via('2ª via · Facção')}</div>`;
   });
   return folhas.join('');
 }

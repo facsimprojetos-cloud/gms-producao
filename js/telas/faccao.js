@@ -79,7 +79,12 @@ export async function render(el) {
         ${aberto ? `<tr class="var-cab"><th></th><th>Sublote</th><th>Cor</th><th>Tam.</th><th class="n">Enviado</th><th class="n">Retornado</th><th class="n">Saldo</th><th colspan="2">Ocorrência</th><th></th></tr>` + es.map(linhaVar).join('') : ''}`; }).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Nada por aqui.</div>';
   const lotesPorChave = new Map(); grupos.forEach(g => g.forEach((es, k) => lotesPorChave.set(k, es)));
   el.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => { const k = b.dataset.abrir; abertosFac.has(k) ? abertosFac.delete(k) : abertosFac.add(k); render(el); });
-  el.querySelectorAll('[data-retlote]').forEach(b => b.onclick = () => retornoLote(lotesPorChave.get(b.dataset.retlote).filter(e => !e.data_retorno && e.saldo > 0), () => render(el)));
+  el.querySelectorAll('[data-retlote]').forEach(b => b.onclick = async () => {
+    // busca o lote inteiro (inclusive variações já retornadas) para a grade mostrar tudo
+    const base = lotesPorChave.get(b.dataset.retlote), lote = loteDe(base[0]);
+    const todas = (await ler(db.from('v_envios').select('*').eq('remessa_id', base[0].remessa_id))).filter(e => loteDe(e) === lote);
+    retornoLote(todas.length ? todas : base, () => render(el));
+  });
 
   el.querySelectorAll('[data-enclote]').forEach(b => b.onclick = async () => {
     const es = lotesPorChave.get(b.dataset.enclote).filter(e => !e.data_retorno), falta = es.reduce((a, e) => a + Math.max(0, e.saldo), 0);
@@ -119,9 +124,9 @@ export function formRetorno(e, cad, depois) {
     titulo: `${e.interna ? 'Retorno da produção interna' : 'Retorno da facção'} — ${e.lote}`,
     corpo: `<p>${h(e.faccao)} · ${h(e.produto)} ${h(e.cor)} ${h(e.tamanho)} · enviado <b>${e.qtd}</b> · pendente <b>${e.saldo}</b></p>
       <form id="fr" class="grade g3">
-        <label class="campo">Peças boas<input type="number" name="qtd" min="0" max="${e.saldo}" value="${e.saldo}" required></label>
-        <label class="campo">Consertos (voltam para a facção)<input type="number" name="cons" min="0" max="${e.saldo}" value="0"></label>
-        <label class="campo">Defeito (a descontar)<input type="number" name="def" min="0" max="${e.saldo}" value="0"></label>
+        <label class="campo">Peças boas<input type="number" name="qtd" min="0" value="${e.saldo}" required></label>
+        <label class="campo">Consertos (voltam para a facção)<input type="number" name="cons" min="0" value="0"></label>
+        <label class="campo">Defeito (a descontar)<input type="number" name="def" min="0" value="0"></label>
         <label class="campo">Próximo processo<select name="prox">${PROXIMOS.map(k => `<option value="${k}">${DESTINOS[k]}</option>`).join('')}</select></label>
         <label class="campo">Data do retorno<input type="date" name="data" value="${hojeISO()}" max="${hojeISO()}"></label>
         <label class="campo">Observação<input name="obs"></label>
@@ -130,8 +135,9 @@ export function formRetorno(e, cad, depois) {
     botoes: [{ texto: 'Cancelar' }, { texto: 'Registrar', classe: 'pri', acao: async (m) => {
       const f = m.querySelector('#fr'); if (!f.reportValidity()) return false;
       const qtd = +f.qtd.value || 0, cons = +f.cons.value || 0, def = +f.def.value || 0;
-      if (qtd + cons + def <= 0 || qtd + cons + def > e.saldo) { toast(`Boas + consertos + defeito deve ficar entre 1 e ${e.saldo}.`, 'erro'); return false; }
-      if (!await chamar(db, 'registrar_retorno', { p_envio_id: e.id, p_qtd: qtd, p_conserto: cons, p_defeito: def, p_proximo: f.prox.value, p_data: f.data.value || null, p_obs: f.obs.value || null })) return false;
+      if (qtd + cons + def <= 0) { toast('Informe a quantidade retornada.', 'erro'); return false; }
+      if (qtd + cons + def > e.saldo && !confirm(`Voltaram ${qtd + cons + def - e.saldo} peça(s) a mais que o pendente (${e.saldo}). Registrar assim mesmo?`)) return false;
+      if (!await chamar(db, 'registrar_retorno', { p_envio_id: e.id, p_qtd: qtd, p_conserto: cons, p_defeito: def, p_proximo: f.prox.value, p_data: f.data.value || null, p_obs: f.obs.value || null, p_excedente: qtd + cons + def > e.saldo })) return false;
       toast(`Retorno registrado. ${qtd} peça(s) → ${DESTINOS[f.prox.value]}.`, 'ok'); depois();
     } }]
   });
@@ -159,18 +165,23 @@ function retornoLote(es, depois) {
   const cores = [...new Set(es.map(e => e.cor))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
   const cel = new Map(); // cor|tam -> envios
   es.forEach(e => { const k = e.cor + '|' + e.tamanho; if (!cel.has(k)) cel.set(k, []); cel.get(k).push(e); });
-  const pend = (k) => (cel.get(k) || []).reduce((a, e) => a + e.saldo, 0);
+  const aberto = (e) => !e.data_retorno && e.saldo > 0;
+  const pend = (k) => (cel.get(k) || []).filter(aberto).reduce((a, e) => a + e.saldo, 0);
+  const env = (k) => (cel.get(k) || []).reduce((a, e) => a + e.qtd, 0);
+  const cab = (k) => { if (!cel.has(k)) return '<span class="muted">—</span>'; const p = pend(k), q = env(k);
+    if (p <= 0) return `<span class="chip ok" title="Enviado ${q}">✓ retornado</span>`;
+    return `${num(p)}${p < q ? `<small class="muted" style="display:block;font-weight:400">de ${num(q)}</small>` : ''}`; };
   const inp = (k, c, rot) => `<label class="rl-in"><span>${rot}</span><input class="inp num" type="number" min="0" inputmode="numeric" data-k="${h(k)}" data-c="${c}" placeholder="0"></label>`;
   modal({ titulo: `Retorno do lote ${lote} — ${es[0].faccao}`, largo: true,
     corpo: `<p class="muted peq">Digite em cada cor e tamanho quantas voltaram <b>boas</b>, quantas em <b>conserto</b> (voltam para a facção, pagas junto com o lote) e com <b>defeito</b> (a descontar). Em branco = 0.</p>
       <div class="acoes" style="margin-bottom:8px"><button class="btn peq" id="tudoboa">Preencher tudo como peça boa</button><button class="btn peq" id="limpa">Limpar</button></div>
       <div class="tabela-wrap"><table class="ret-lote"><thead><tr><th></th>${tams.map(t => `<th class="c">${h(t)}</th>`).join('')}<th class="c">Total</th></tr></thead>
       <tbody>${cores.map(cor => `
-        <tr class="rl-qtd"><th>Pendente ${h(cor)}</th>${tams.map(t => { const k = cor + '|' + t; return `<td class="c forte">${cel.has(k) ? num(pend(k)) : '—'}</td>`; }).join('')}
+        <tr class="rl-qtd"><th>Pendente ${h(cor)}</th>${tams.map(t => { const k = cor + '|' + t; return `<td class="c forte">${cab(k)}</td>`; }).join('')}
           <td class="c forte">${num(tams.reduce((a, t) => a + pend(cor + '|' + t), 0))}</td></tr>
         <tr class="rl-ret"><th>Retorno ${h(cor)}</th>${tams.map(t => { const k = cor + '|' + t; return `<td>${cel.has(k) && pend(k) > 0 ? `<div class="rl-cel" data-cel="${h(k)}">${inp(k, 'b', 'Boa')}${inp(k, 'c', 'Cons.')}${inp(k, 'd', 'Def.')}</div>` : ''}</td>`; }).join('')}
           <td class="c peq" data-totcor="${h(cor)}"></td></tr>`).join('')}</tbody></table></div>
-      <p class="peq" id="rl-tot" style="margin-top:6px"></p>
+      <p class="peq" id="rl-tot" style="margin-top:6px"></p><div id="rl-aviso"></div>
       <div class="grade g3" style="margin-top:10px">
         <label class="campo">Próximo processo<select id="prox">${PROXIMOS.map(k => `<option value="${k}">${DESTINOS[k]}</option>`).join('')}</select></label>
         <label class="campo">Data do retorno<input type="date" id="dt" value="${hojeISO()}" max="${hojeISO()}"></label>
@@ -179,9 +190,9 @@ function retornoLote(es, depois) {
       const v = (k, c) => +(m.querySelector(`[data-k="${CSS.escape(k)}"][data-c=${c}]`)?.value) || 0;
       const tot = () => {
         let tb = 0, tc = 0, td = 0;
-        m.querySelectorAll('[data-cel]').forEach(d => { const k = d.dataset.cel, s = v(k, 'b') + v(k, 'c') + v(k, 'd'); tb += v(k, 'b'); tc += v(k, 'c'); td += v(k, 'd'); d.classList.toggle('erro', s > pend(k)); });
+        m.querySelectorAll('[data-cel]').forEach(d => { const k = d.dataset.cel, s = v(k, 'b') + v(k, 'c') + v(k, 'd'); tb += v(k, 'b'); tc += v(k, 'c'); td += v(k, 'd'); d.classList.toggle('erro', s > pend(k)); d.title = s > pend(k) ? `Voltaram ${s - pend(k)} a mais que o pendente` : ''; });
         cores.forEach(cor => { const x = tams.reduce((a, t) => { const k = cor + '|' + t; return a + v(k, 'b') + v(k, 'c') + v(k, 'd'); }, 0); const c = m.querySelector(`[data-totcor="${CSS.escape(cor)}"]`); if (c) c.textContent = x ? num(x) : ''; });
-        m.querySelector('#rl-tot').innerHTML = `Boas <b>${num(tb)}</b> · Consertos <b>${num(tc)}</b> · Defeito <b>${num(td)}</b> · Total <b>${num(tb + tc + td)}</b> de ${num(es.reduce((a, e) => a + e.saldo, 0))} pendentes`;
+        m.querySelector('#rl-tot').innerHTML = `Boas <b>${num(tb)}</b> · Consertos <b>${num(tc)}</b> · Defeito <b>${num(td)}</b> · Total <b>${num(tb + tc + td)}</b> de ${num(es.filter(aberto).reduce((a, e) => a + e.saldo, 0))} pendentes`;
       };
       m.addEventListener('input', tot); tot();
       m.querySelector('#tudoboa').onclick = () => { m.querySelectorAll('[data-c=b]').forEach(i => { i.value = pend(i.dataset.k); }); m.querySelectorAll('[data-c=c],[data-c=d]').forEach(i => { i.value = ''; }); tot(); };
@@ -190,22 +201,31 @@ function retornoLote(es, depois) {
     },
     botoes: [{ texto: 'Cancelar' }, { texto: 'Registrar retorno', classe: 'pri', acao: async (m) => {
       const v = (k, c) => Math.max(0, +(m.querySelector(`[data-k="${CSS.escape(k)}"][data-c=${c}]`)?.value) || 0);
-      const regs = [];
+      const regs = [], excessos = [];
       for (const [k, envs] of cel) {
         let b = v(k, 'b'), c = v(k, 'c'), d = v(k, 'd');
         if (b + c + d === 0) continue;
-        if (b + c + d > pend(k)) { toast(`${k.replace('|', ' ')}: boa + conserto + defeito passou do pendente (${pend(k)}).`, 'erro'); return false; }
-        // distribui pelas variações (normalmente só uma por cor/tamanho)
-        for (const e of envs.filter(e => e.saldo > 0)) {
-          let livre = e.saldo; const tb = Math.min(b, livre); livre -= tb; const tc = Math.min(c, livre); livre -= tc; const tdd = Math.min(d, livre);
+        const abertos = envs.filter(aberto);
+        if (!abertos.length) continue;
+        if (b + c + d > pend(k)) excessos.push(`${k.replace('|', ' ')}: +${b + c + d - pend(k)}`);
+        // distribui pelas variações (normalmente só uma por cor/tamanho); o que passar fica na última
+        abertos.forEach((e, i) => {
+          const ult = i === abertos.length - 1;
+          let livre = ult ? Infinity : e.saldo; const tb = Math.min(b, livre); livre -= tb; const tc = Math.min(c, livre); livre -= tc; const tdd = Math.min(d, livre);
           b -= tb; c -= tc; d -= tdd;
-          if (tb + tc + tdd > 0) regs.push({ id: e.id, b: tb, c: tc, d: tdd });
-        }
+          if (tb + tc + tdd > 0) regs.push({ id: e.id, b: tb, c: tc, d: tdd, exc: ult && tb + tc + tdd > e.saldo });
+        });
+      }
+      if (excessos.length && !m.dataset.excOk) {
+        m.dataset.excOk = '1';
+        m.querySelector('#rl-aviso').innerHTML = `<div class="card" style="background:#fff7ed;border-left:3px solid #f59e0b;margin-top:6px">
+          <b>Voltaram peças a mais que o pendente:</b> ${h(excessos.join(' · '))}.<br>Confira a contagem. Se estiver certo, clique em <b>Registrar retorno</b> de novo: o excedente fica registrado na observação do retorno.</div>`;
+        return false;
       }
       if (!regs.length) { toast('Nada para registrar.', 'erro'); return false; }
       const prox = m.querySelector('#prox').value, dt = m.querySelector('#dt').value || null, obs = m.querySelector('#obs').value || null;
       let ok = 0;
-      for (const l of regs) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, p_proximo: prox, p_data: dt, p_obs: obs })) ok++; else break; }
+      for (const l of regs) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, p_proximo: prox, p_data: dt, p_obs: obs, p_excedente: !!l.exc })) ok++; else break; }
       toast(`Retorno registrado em ${ok} de ${regs.length} variação(ões).`, ok === regs.length ? 'ok' : 'erro'); depois();
     } }] });
 }

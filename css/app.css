@@ -271,3 +271,39 @@ table.ret-lote tr.rl-qtd td, table.ret-lote tr.rl-qtd th { border-top: 2px solid
 #impressao .rel-dia table.rel-ops th:nth-child(1),#impressao .rel-dia table.rel-ops td:nth-child(1){width:30%}
 #impressao .rel-dia table.rel-ops th:nth-child(2),#impressao .rel-dia table.rel-ops td:nth-child(2){width:10%;text-align:right}
 #impressao .rel-dia table.rel-ops th:nth-child(3),#impressao .rel-dia table.rel-ops td:nth-child(3){width:8%;text-align:right}
+/* folha da facção: 2 vias numa A4 */
+.fx-folha{page-break-after:always;break-after:page;width:210mm;box-sizing:border-box}
+.fx-folha .fx{page-break-after:auto;break-after:auto;padding:5mm 10mm 3mm;font-size:8.5pt;min-height:142mm}
+.fx-corte{text-align:center;color:#9ca3af;font-size:8pt;letter-spacing:1px;white-space:nowrap;overflow:hidden;line-height:4mm}
+.fx-folha .fx-logo{height:8mm}
+.fx-folha .fx-topo{padding-bottom:1.5mm;border-bottom-width:2px;gap:4mm}
+.fx-folha .fx-tit{font-size:11pt}.fx-folha .fx-tit small{font-size:7.5pt}
+.fx-folha .fx-via{font-size:8pt;padding:1mm 3mm}
+.fx-folha .fx-destaque{margin:2mm 0;gap:2mm}.fx-folha .fx-destaque>div{padding:1.2mm 3mm}
+.fx-folha .fx-lote{font-size:10pt}.fx-folha .fx-modelo b{font-size:8.5pt}.fx-folha .fx-total b{font-size:10pt}
+.fx-infos3{display:grid;grid-template-columns:2fr 1fr 1fr;border:1px solid #d1d5db;border-radius:2mm;overflow:hidden}
+.fx-infos3 .fx-info{padding:1mm 2.5mm;border-bottom:1px solid #e5e7eb;border-right:1px solid #e5e7eb}
+.fx-infos3 .fx-info:nth-child(3n){border-right:0}.fx-infos3 .fx-info:nth-last-child(-n+3){border-bottom:0}
+.fx-infos3 .fx-info span{display:block;font-size:6.5pt;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#6b7280}
+.fx-infos3 .fx-info b{font-size:8.5pt;font-weight:700}
+.fx-folha .fx-sec{font-size:8.5pt;margin:2.5mm 0 1mm}.fx-folha .fx-sec small{font-size:7pt}
+.fx-folha .fx-tab th{font-size:8pt;padding:1.1mm}.fx-folha .fx-tab td{font-size:9pt;padding:1mm}
+.fx-folha .fx-conf td{height:5.5mm}
+.fx-folha .fx-av th{font-size:7pt;padding:1mm}.fx-folha .fx-av td{font-size:8pt;padding:.8mm}.fx-folha .fx-av .fx-conf td{height:4.5mm}
+.fx-folha .fx-obs{margin-top:2mm;padding:1.5mm 3mm}
+.fx-folha .fx-vazio{padding:2mm}
+.fx-folha .fx-assin{margin-top:7mm}.fx-folha .fx-assin div{font-size:7.5pt}
+/* aperto extra para caber as 2 vias */
+.fx-folha .fx{padding:4mm 9mm 2mm;min-height:0;font-size:8pt}
+.fx-folha .fx-logo{height:7mm}.fx-folha .fx-tit{font-size:10pt}
+.fx-folha .fx-destaque{margin:1.5mm 0}.fx-folha .fx-destaque>div{padding:.8mm 2.5mm}
+.fx-folha .fx-destaque span,.fx-infos3 .fx-info span{font-size:6pt}
+.fx-infos3 .fx-info{padding:.6mm 2mm}.fx-infos3 .fx-info b{font-size:8pt}
+.fx-folha .fx-sec{margin:1.8mm 0 .8mm;font-size:8pt}
+.fx-folha .fx-tab th{font-size:7pt;padding:.6mm 1mm}.fx-folha .fx-tab th small{font-size:6pt}
+.fx-folha .fx-tab td{font-size:8pt;padding:.45mm 1mm;line-height:1.25}
+.fx-folha .fx-conf td{height:4.5mm}
+.fx-folha .fx-av th{font-size:6.5pt;padding:.5mm .8mm}.fx-folha .fx-av td{font-size:7.5pt;padding:.35mm .8mm}.fx-folha .fx-av .fx-conf td{height:4mm}
+.fx-folha .fx-obs{margin-top:1.5mm;padding:.8mm 2.5mm;font-size:7.5pt}
+.fx-folha .fx-assin{margin-top:6mm}
+.fx-corte{line-height:3mm}
