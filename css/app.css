@@ -394,3 +394,8 @@ label.chk input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;padd
 .pg-leg{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-right:5px}
 .pg-bar{position:relative}
 .pg-bar .pg-num{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:2px}
+.clic{cursor:pointer}.clic:hover{background:#f6f7f6}
+.ef-lin{padding:3px 4px;border-radius:6px}
+.pg-fill.ef-ok{background:#16a34a}.pg-fill.ef-alerta{background:#f59e0b}.pg-fill.ef-erro{background:#dc2626}
+.ef-meta{position:absolute;top:-3px;bottom:-3px;width:2px;background:#111827}
+table.ef-grade td,table.ef-grade th{padding:4px 5px}

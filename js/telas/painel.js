@@ -1,5 +1,5 @@
 import { db, tem } from '../app.js';
-import { h, num, moeda, data, chip, ler, chamar, hojeISO, toast } from '../util.js';
+import { h, num, moeda, data, chip, ler, chamar, hojeISO, toast, modal } from '../util.js';
 
 // Painel de gestão: Agora · Corte · Facção · Entregas · Produção interna (+ link do painel da TV)
 let aba = 'agora';
@@ -95,7 +95,10 @@ async function carregar(el) {
         ${kpi('Média por dia', num(p.dias ? Math.round(p.total / p.dias) : 0), '', `${p.dias} dia(s)`)}${kpi('Eficiência média', pct(p.eficiencia), p.eficiencia >= 1 ? 'ok' : p.eficiencia >= .8 ? 'alerta' : 'erro', 'mesma conta do relatório mensal')}</div>
       <p class="muted peq" style="margin-top:8px">Mesma conta do Relatório de produção do dia: só conta o que saiu da travete; nos conjuntos vale o menor número entre as partes (ex.: 20 sutiãs e 50 calcinhas = 20 conjuntos).</p>
       <div class="card" style="margin-top:8px"><h2>Produção finalizada por dia</h2>${barrasDia(p.por_dia)}</div>
-      <div class="card" style="margin-top:14px"><h2>Produção finalizada por modelo</h2>${ranking(p.por_modelo, 'm', 'q', 20)}</div>`;
+      <div class="card" style="margin-top:14px"><h2>Produção finalizada por modelo</h2>${ranking(p.por_modelo, 'm', 'q', 20)}</div>
+      <div class="card" style="margin-top:14px" id="ef-hoje"><h2>Eficiência de hoje por operador</h2><div class="vazio">Carregando…</div></div>
+      <div class="card" style="margin-top:14px" id="ef-per"><h2>Eficiência no período por operador</h2><div class="vazio">Carregando…</div></div>`;
+    eficienciaOperadores(alvo);
   }
 
 }
@@ -136,4 +139,61 @@ async function linkTv() {
     botoes: [{ texto: 'Fechar' }, { texto: 'Abrir', acao: () => { window.open(link, '_blank'); return false; } },
       { texto: 'Copiar link', classe: 'pri', acao: () => { navigator.clipboard?.writeText(link); toast('Link copiado.', 'ok'); return false; } },
       { texto: 'Gerar link novo', acao: async () => { if (await chamar(db, 'painel_tv_chave', { p_nova: true })) { toast('Link novo gerado. Atualize o link na TV.', 'ok'); setTimeout(linkTv, 300); } } }] });
+}
+
+// ---------------- Eficiência por operador (mesma tela da TV, com nome) — clique abre os lançamentos ----------------
+const corEf = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= .8 ? 'alerta' : 'erro';
+async function eficienciaOperadores(alvo) {
+  const hoje = hojeISO();
+  const [{ data: dia }, { data: per }, horarios] = await Promise.all([
+    db.rpc('indicador_periodo', { p_ini: hoje, p_fim: hoje }),
+    db.rpc('indicador_periodo', { p_ini: de, p_fim: ate }),
+    ler(db.from('horarios').select('hora').order('ordem')),
+  ]);
+  const fx = horarios.map(x => x.hora.slice(0, 5));
+  const rot = (o) => `<b>${h(o.codigo || '—')}</b> <span class="muted">${h(o.operador)}</span>`;
+  // HOJE: grade por faixa de hora
+  const ds = (dia || []).slice().sort((a, b) => (b.media ?? -1) - (a.media ?? -1));
+  alvo.querySelector('#ef-hoje').innerHTML = `<h2>Eficiência de hoje por operador <span class="muted peq">${data(hoje)} · clique no operador para ver os lançamentos</span></h2>
+    ${ds.length ? `<div class="tabela-wrap"><table class="ef-grade"><thead><tr><th>Operador</th>${fx.map(f => `<th class="n">${f.replace(':00', 'h').replace(':', 'h')}</th>`).join('')}<th class="n">Média</th></tr></thead>
+    <tbody>${ds.map(o => `<tr class="clic" data-op="${o.operador_id}" data-de="${hoje}" data-ate="${hoje}" data-nome="${h(o.operador)}"><td>${rot(o)}${o.falta ? ' ' + chip('falta', 'erro') : ''}</td>
+      ${fx.map(f => { const v = o.faixas ? o.faixas[f] : null; return `<td class="n">${v == null ? '<span class="muted">–</span>' : `<span class="chip ${corEf(v)}">${num(v * 100, 0)}%</span>`}</td>`; }).join('')}
+      <td class="n">${chip(pct(o.media), corEf(o.media))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Ainda não há apontamentos hoje.</div>'}`;
+  // PERÍODO: ranking como na TV (média sem falta = soma das faixas ÷ 9,5 h seg–qui / 6 h sex)
+  const ops = new Map();
+  (per || []).forEach(l => {
+    if (!ops.has(l.operador_id)) ops.set(l.operador_id, { id: l.operador_id, operador: l.operador, codigo: l.codigo, dias: 0, faltas: 0, vals: [], real: 0 });
+    const o = ops.get(l.operador_id); o.real += Number(l.realizado || 0);
+    if (l.falta) o.faltas++; else if (l.media_t != null) { o.dias++; o.vals.push(Number(l.media_t)); }
+  });
+  const ls = [...ops.values()].map(o => ({ ...o, media: o.vals.length ? o.vals.reduce((a, b) => a + b, 0) / o.vals.length : null }))
+    .filter(o => o.media != null || o.faltas).sort((a, b) => (b.media ?? -1) - (a.media ?? -1));
+  const max = Math.max(1.2, ...ls.map(o => o.media || 0));
+  alvo.querySelector('#ef-per').innerHTML = `<h2>Eficiência no período por operador <span class="muted peq">${data(de)} a ${data(ate)} · clique para ver os lançamentos</span></h2>
+    ${ls.length ? `<div class="pg-rank">${ls.map(o => `<div class="pg-lin ef-lin clic" data-op="${o.id}" data-de="${de}" data-ate="${ate}" data-nome="${h(o.operador)}">
+        <span class="pg-nome">${rot(o)}</span>
+        <div class="pg-trilho" style="position:relative"><div class="pg-fill ef-${corEf(o.media)}" style="width:${(o.media || 0) / max * 100}%"></div><span class="ef-meta" style="left:${100 / max}%"></span></div>
+        <b>${pct(o.media)}</b><span class="peq muted pg-ext">${o.dias} dia(s)${o.faltas ? ` · <span style="color:#b91c1c">${o.faltas} falta(s)</span>` : ''}</span></div>`).join('')}</div>
+      <p class="peq muted">Linha branca = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), média dos dias sem falta — mesma conta do relatório mensal e da TV.</p>`
+      : '<div class="vazio">Sem apontamentos no período.</div>'}`;
+  alvo.querySelectorAll('[data-op]').forEach(x => x.onclick = () => lancamentosOperador(x.dataset.op, x.dataset.nome, x.dataset.de, x.dataset.ate));
+}
+
+async function lancamentosOperador(opId, nome, ini, fim) {
+  const [ls, ind] = await Promise.all([
+    ler(db.from('v_apontamentos_hora').select('*').eq('operador_id', +opId).gte('data', ini).lte('data', fim).order('data', { ascending: false }).order('inicio').limit(3000)),
+    db.rpc('indicador_periodo', { p_ini: ini, p_fim: fim }),
+  ]);
+  const dias = new Map(((ind.data) || []).filter(d => String(d.operador_id) === String(opId)).map(d => [d.data, d]));
+  const porDia = new Map(); ls.forEach(a => { if (!porDia.has(a.data)) porDia.set(a.data, []); porDia.get(a.data).push(a); });
+  const efc = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', corEf(v));
+  modal({ titulo: `Lançamentos — ${nome}`, largo: true,
+    corpo: `<p class="muted peq">${data(ini)}${ini !== fim ? ` a ${data(fim)}` : ''} · ${num(ls.length)} lançamento(s) · ${num(ls.reduce((a, x) => a + x.realizado, 0))} peças</p>
+      ${[...porDia.entries()].map(([d, as]) => { const i = dias.get(d) || {};
+        return `<h3 style="margin:14px 0 4px">${data(d)} <span class="muted peq">média do dia ${i.media != null ? num(i.media * 100, 1) + '%' : '—'} · relatório mensal ${i.media_t != null ? num(i.media_t * 100, 1) + '%' : '—'}${i.falta ? ' · FALTA INTEGRAL' : ''}</span></h3>
+        <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th class="n">Min</th><th class="n">Meta/h</th><th class="n">Meta</th><th class="n">Efic.</th><th>Obs.</th></tr></thead>
+        <tbody>${as.map(a => `<tr><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
+          <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.meta ?? ''}</td>
+          <td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${efc(a.eficiencia)}</td><td class="peq">${h(a.obs || '')}</td></tr>`).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Sem lançamentos.</div>'}`,
+    botoes: [{ texto: 'Fechar' }] });
 }
