@@ -1,5 +1,5 @@
 import { db, tem } from '../app.js';
-import { imprimirHtml } from '../util.js';
+import { imprimirHtml, baixarXlsx } from '../util.js';
 import { h, num, moeda, data, chip, modal, chamar, ler, cadastros, opcoes, toast, hojeISO, pedirTexto, confirmar, distintos, filtroSel, contem, DESTINOS, PROXIMOS } from '../util.js';
 
 let aba = 'aberto', modoRua = 'modelo';
@@ -234,38 +234,60 @@ function retornoLote(es, depois) {
     } }] });
 }
 
-// ---------------- Peças na rua: o que está nas facções, por modelo ou por facção ----------------
+// ---------------- Peças na rua: facção → modelo → grade cor × tamanho (abre ao clicar); PDF e Excel ----------------
+const ruaAbertos = new Set();
 function pecasNaRua(el, lista) {
-  const tamsDe = (es) => [...new Map(es.map(e => [e.tamanho, e.tamanho_ordem ?? 0])).entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]);
   const loteDe = (e) => String(e.lote || '').replace(/\.\d+$/, '');
   const agrupa = (es, f) => { const m = new Map(); es.forEach(e => { const k = f(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return m; };
   const soma = (es) => es.reduce((a, e) => a + e.saldo, 0);
   const ord = (m) => [...m.entries()].sort((a, b) => soma(b[1]) - soma(a[1]));
-  // grade cor × tamanho do que está pendente
-  const grade = (es) => {
-    const tams = tamsDe(es), cores = [...new Set(es.map(e => e.cor))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
-    const q = (c, t) => es.filter(e => e.cor === c && e.tamanho === t).reduce((a, e) => a + e.saldo, 0);
+  const tamsDe = (es) => [...new Map(es.map(e => [e.tamanho, e.tamanho_ordem ?? 0])).entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const coresDe = (es) => [...new Set(es.map(e => e.cor))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+  const q = (es, c, t) => es.filter(e => e.cor === c && e.tamanho === t).reduce((a, e) => a + e.saldo, 0);
+  const n1De = (e) => modoRua === 'modelo' ? e.produto : e.faccao, n2De = (e) => modoRua === 'modelo' ? e.faccao : e.produto;
+  const estrutura = () => ord(agrupa(lista, n1De)).map(([n1, es1]) => ({ n1, es1, filhos: ord(agrupa(es1, n2De)).map(([n2, es2]) => ({ n2, es2 })) }));
+  const info = (es) => { const ls = [...new Set(es.map(loteDe))]; const at = es.some(e => /atras/i.test(e.atraso || '')); return { lotes: ls.join(', '), atraso: at }; };
+  const grade = (es) => { const tams = tamsDe(es), cores = coresDe(es);
     return `<table class="grade-rua"><thead><tr><th>Cor</th>${tams.map(t => `<th class="n">${h(t)}</th>`).join('')}<th class="n">Total</th></tr></thead>
-      <tbody>${cores.map(c => `<tr><td>${h(c)}</td>${tams.map(t => `<td class="n">${q(c, t) ? num(q(c, t)) : '<span class="muted">–</span>'}</td>`).join('')}<td class="n forte">${num(tams.reduce((a, t) => a + q(c, t), 0))}</td></tr>`).join('')}
-      <tr class="grupo"><td>Total</td>${tams.map(t => `<td class="n">${num(cores.reduce((a, c) => a + q(c, t), 0))}</td>`).join('')}<td class="n forte">${num(soma(es))}</td></tr></tbody></table>`;
-  };
-  const sub = (es) => { const ls = [...new Set(es.map(loteDe))]; const at = es.some(e => /atras/i.test(e.atraso || ''));
-    return `<span class="muted peq">lote(s) ${h(ls.join(', '))}${at ? ' · <b style="color:#b91c1c">com atraso</b>' : ''}</span>`; };
-  const corpo = (imp) => {
-    const nivel1 = agrupa(lista, e => modoRua === 'modelo' ? e.produto : e.faccao);
-    return ord(nivel1).map(([n1, es1]) => {
-      const nivel2 = agrupa(es1, e => modoRua === 'modelo' ? e.faccao : e.produto);
-      return `<section class="rua-bloco"><h2>${h(n1)} <span class="muted peq">${num(soma(es1))} peças · ${nivel2.size} ${modoRua === 'modelo' ? 'facção(ões)' : 'modelo(s)'}</span></h2>
-        <div class="rua-itens">${ord(nivel2).map(([n2, es2]) => `<div class="rua-item"><h3>${h(n2)} <b>${num(soma(es2))}</b></h3>${sub(es2)}${grade(es2)}</div>`).join('')}</div></section>`;
-    }).join('') || '<div class="vazio">Nada na rua com esses filtros.</div>';
-  };
-  const resumo = `<p class="peq"><b>${num(soma(lista))}</b> peças na rua · ${new Set(lista.map(e => e.faccao)).size} facção(ões) · ${new Set(lista.map(e => e.produto)).size} modelo(s) · ${new Set(lista.map(loteDe)).size} lote(s)</p>`;
+      <tbody>${cores.map(c => `<tr><td>${h(c)}</td>${tams.map(t => `<td class="n">${q(es, c, t) ? num(q(es, c, t)) : '<span class="muted">–</span>'}</td>`).join('')}<td class="n forte">${num(tams.reduce((a, t) => a + q(es, c, t), 0))}</td></tr>`).join('')}
+      <tr class="grupo"><td>Total</td>${tams.map(t => `<td class="n">${num(cores.reduce((a, c) => a + q(es, c, t), 0))}</td>`).join('')}<td class="n forte">${num(soma(es))}</td></tr></tbody></table>`; };
+  const est = estrutura();
+  const resumo = `<b>${num(soma(lista))}</b> peças na rua · ${new Set(lista.map(e => e.faccao)).size} facção(ões) · ${new Set(lista.map(e => e.produto)).size} modelo(s) · ${new Set(lista.map(loteDe)).size} lote(s)`;
+  const rot2 = modoRua === 'modelo' ? 'facção(ões)' : 'modelo(s)';
+
   el.querySelector('#lista').innerHTML = `
-    <div class="acoes" style="margin:6px 0 10px"><div class="abas" style="margin:0">
+    <div class="acoes" style="margin:6px 0 10px;flex-wrap:wrap"><div class="abas" style="margin:0">
       <button data-modo="modelo" class="${modoRua === 'modelo' ? 'ativo' : ''}">Por modelo</button>
       <button data-modo="faccao" class="${modoRua === 'faccao' ? 'ativo' : ''}">Por facção</button></div>
-      <button class="btn" id="imp-rua">🖨 Imprimir</button></div>${resumo}${corpo(false)}`;
-  el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modoRua = b.dataset.modo; pecasNaRua(el, lista); });
-  el.querySelector('#imp-rua').onclick = () => imprimirHtml(`<div class="rel-rua"><div style="display:flex;justify-content:space-between;align-items:center">
-    <h1 style="margin:0;font-size:15px">Peças na rua — ${modoRua === 'modelo' ? 'por modelo' : 'por facção'} — ${data(hojeISO())}</h1><img src="img/logo-gms-pb.png" style="height:26px"></div>${resumo}${corpo(true)}</div>`);
+      <button class="btn peq" id="rua-abrir">Abrir tudo</button><button class="btn peq" id="rua-fechar">Fechar tudo</button>
+      <button class="btn" id="rua-pdf">📄 PDF</button><button class="btn" id="rua-xlsx">📊 Excel</button></div>
+    <p class="peq">${resumo}</p>
+    <div class="rua-arv">${est.map(({ n1, es1, filhos }) => { const k1 = modoRua + '|' + n1, ab1 = ruaAbertos.has(k1);
+      return `<div class="rua-n1 ${ab1 ? 'aberto' : ''}"><button class="rua-cab" data-k="${h(k1)}"><span class="seta">${ab1 ? '▾' : '▸'}</span><b>${h(n1)}</b><span class="muted peq">${num(soma(es1))} peças · ${filhos.length} ${rot2}</span></button>
+        ${ab1 ? `<div class="rua-filhos">${filhos.map(({ n2, es2 }) => { const k2 = k1 + '|' + n2, ab2 = ruaAbertos.has(k2), inf = info(es2);
+          return `<div class="rua-n2 ${ab2 ? 'aberto' : ''}"><button class="rua-cab" data-k="${h(k2)}"><span class="seta">${ab2 ? '▾' : '▸'}</span><b>${h(n2)}</b>
+            <span class="muted peq">${num(soma(es2))} peças · lote(s) ${h(inf.lotes)}${inf.atraso ? ' · <b style="color:#b91c1c">com atraso</b>' : ''}</span></button>
+            ${ab2 ? `<div class="rua-grade">${grade(es2)}</div>` : ''}</div>`; }).join('')}</div>` : ''}</div>`; }).join('') || '<div class="vazio">Nada na rua com esses filtros.</div>'}</div>`;
+
+  const re = () => pecasNaRua(el, lista);
+  el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modoRua = b.dataset.modo; re(); });
+  el.querySelectorAll('.rua-cab').forEach(b => b.onclick = () => { const k = b.dataset.k; ruaAbertos.has(k) ? ruaAbertos.delete(k) : ruaAbertos.add(k); re(); });
+  el.querySelector('#rua-abrir').onclick = () => { est.forEach(({ n1, filhos }) => { const k1 = modoRua + '|' + n1; ruaAbertos.add(k1); filhos.forEach(f => ruaAbertos.add(k1 + '|' + f.n2)); }); re(); };
+  el.querySelector('#rua-fechar').onclick = () => { ruaAbertos.clear(); re(); };
+
+  // PDF: tudo aberto, na hierarquia facção (modelo) → grade
+  el.querySelector('#rua-pdf').onclick = () => imprimirHtml(`<div class="rel-rua"><div class="rr-topo"><div><h1>Peças na rua — ${modoRua === 'modelo' ? 'por modelo' : 'por facção'}</h1><div>${data(hojeISO())} · ${resumo}</div></div><img src="img/logo-gms-pb.png"></div>
+    ${est.map(({ n1, es1, filhos }) => `<section class="rr-n1"><h2>${h(n1)} <span>${num(soma(es1))} peças</span></h2>
+      ${filhos.map(({ n2, es2 }) => { const inf = info(es2); return `<div class="rr-n2"><h3>${h(n2)} <span>${num(soma(es2))} peças · lote(s) ${h(inf.lotes)}${inf.atraso ? ' · com atraso' : ''}</span></h3>${grade(es2)}</div>`; }).join('')}</section>`).join('')}</div>`);
+
+  // Excel: uma linha por cor, colunas de tamanho
+  el.querySelector('#rua-xlsx').onclick = async () => {
+    const tams = tamsDe(lista);
+    const cab = [modoRua === 'modelo' ? 'Modelo' : 'Facção', modoRua === 'modelo' ? 'Facção' : 'Modelo', 'Lotes', 'Atraso', 'Cor', ...tams, 'Total'];
+    const linhas = [cab];
+    est.forEach(({ n1, filhos }) => filhos.forEach(({ n2, es2 }) => { const inf = info(es2);
+      coresDe(es2).forEach(c => { const vals = tams.map(t => q(es2, c, t) || null); linhas.push([n1, n2, inf.lotes, inf.atraso ? 'sim' : '', c, ...vals, vals.reduce((a, v) => a + (v || 0), 0)]); }); }));
+    try { await baixarXlsx(`pecas-na-rua-${modoRua}-${hojeISO()}.xlsx`, [{ nome: 'Peças na rua', linhas, larguras: [34, 34, 28, 7, 16, ...tams.map(() => 7), 8] }]); }
+    catch (e) { toast(e.message, 'erro'); }
+  };
 }

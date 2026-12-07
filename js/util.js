@@ -228,3 +228,17 @@ export const ops = (lista, atual, rot = 'nome') => lista.filter(x => x.ativo !==
 export const DESTINOS = { 'FINALIZAÇÃO': 'Finalização interna', 'REVISÃO': 'Revisão e embalagem', 'ESTAMPARIA': 'Estamparia', 'INSPEÇÃO': 'Inspeção', 'ESTOQUE': 'Estoque (histórico)' };
 // próximos processos possíveis no retorno (GMS)
 export const PROXIMOS = ['FINALIZAÇÃO', 'REVISÃO'];
+
+// ---------- Excel (SheetJS sob demanda) ----------
+export async function carregarXlsx() {
+  if (window.XLSX) return window.XLSX;
+  await new Promise((ok, erro) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => erro(new Error('Não foi possível carregar o gerador de planilhas.')); document.head.appendChild(sc); });
+  return window.XLSX;
+}
+// abas: [{ nome, linhas: [[...cabeçalho], [...], ...], larguras?: [n,...] }]
+export async function baixarXlsx(arquivo, abas) {
+  const XLSX = await carregarXlsx();
+  const wb = XLSX.utils.book_new();
+  abas.forEach(a => { const ws = XLSX.utils.aoa_to_sheet(a.linhas); if (a.larguras) ws['!cols'] = a.larguras.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, String(a.nome).slice(0, 31)); });
+  XLSX.writeFile(wb, arquivo);
+}

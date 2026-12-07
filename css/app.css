@@ -333,3 +333,40 @@ table.grade-rua th{background:#f6f7f6;font-size:.75rem}
 #impressao .rel-prod th{background:#eee}#impressao .rel-prod .n{text-align:right}
 #impressao .rel-prod small{font-size:8px;color:#444}
 .folha-ap .fl-obs{min-width:140px}
+/* peças na rua em árvore (abre ao clicar) */
+.rua-arv{display:flex;flex-direction:column;gap:8px}
+.rua-n1{background:#fff;border:1px solid var(--linha,#e3e6e4);border-radius:10px;overflow:hidden}
+.rua-cab{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:baseline;gap:10px;width:100%;padding:10px 12px;flex-wrap:wrap}
+.rua-cab:hover{background:#f6f7f6}
+.rua-n1>.rua-cab b{font-size:1rem}
+.rua-cab .seta{width:12px;color:#6b7280}
+.rua-filhos{border-top:1px solid #eef0ef;padding:4px 0 8px 22px}
+.rua-n2>.rua-cab{padding:7px 12px}
+.rua-n2.aberto>.rua-cab{background:#fafbfa}
+.rua-grade{padding:2px 12px 10px 34px;overflow-x:auto}
+.rua-grade table.grade-rua{width:auto;min-width:420px}
+.rua-grade table.grade-rua td:first-child{min-width:130px}
+.rua-grade table.grade-rua td.n,.rua-grade table.grade-rua th.n{min-width:52px}
+/* PDF */
+#impressao .rel-rua .rr-topo{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px}
+#impressao .rel-rua .rr-topo h1{margin:0;font-size:15px}#impressao .rel-rua .rr-topo img{height:26px}
+#impressao .rel-rua .rr-n1 h2{font-size:12.5px;margin:10px 0 4px;background:#000;color:#fff;padding:3px 6px;border:0;break-after:avoid}
+#impressao .rel-rua .rr-n1 h2 span,#impressao .rel-rua .rr-n2 h3 span{font-weight:400;font-size:9.5px}
+#impressao .rel-rua .rr-n2{margin:0 0 6px 10px;break-inside:avoid}
+#impressao .rel-rua .rr-n2 h3{font-size:11px;margin:4px 0 2px}
+#impressao .rel-rua table.grade-rua{width:auto;min-width:55%}
+/* estoque em cards */
+.est-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.est-card{background:#fff;border:1px solid var(--linha,#e3e6e4);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.est-foto{height:150px;background:#f3f4f2;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#9ca3af}
+.est-foto img{width:100%;height:100%;object-fit:cover}
+.est-foto span{font-size:42px;font-weight:800;line-height:1}.est-foto small{font-size:.72rem}
+.est-corpo{padding:10px 12px}
+.est-tit{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:6px}
+.est-tit b{font-size:.95rem}
+.est-tot{background:#f3f4f2;border-radius:999px;padding:2px 10px;font-weight:800;white-space:nowrap}
+.est-tot.ok{background:#dcfce7;color:#166534}
+table.grade-est{width:100%;font-size:.82rem;border-collapse:collapse}
+table.grade-est th,table.grade-est td{padding:3px 5px;border-bottom:1px solid #eef0ef}
+table.grade-est th{background:#f6f7f6;font-size:.72rem}
+table.grade-est td.zero{color:#9ca3af}table.grade-est td.neg{color:#b91c1c;font-weight:700}

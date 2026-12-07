@@ -4,6 +4,7 @@ import { h, num, data, dataHora, chip, ler, distintos, filtroSel, contem, chamar
 
 // Estoque por SKU e vendas do Upseller (antigo web app "GMS | Estoque e Upseller" do Apps Script).
 let aba = 'saldo', busca = '', fCanal = '', zerados = false;
+let vistaSaldo = 'cards', soComEstoque = false;
 let cmp = null, soFalta = true; // comparação de pedidos em aberto: { arq, res }
 let arq = null; // arquivo lido: { nome, hash, cab, linhas, mapa, previa }
 
@@ -136,10 +137,11 @@ export async function render(el) {
     return;
   }
 
+  if (vistaSaldo === 'cards') return saldoCards(el, alvo);
   let q = db.from('v_sku_saldo').select('*').order('sku').limit(5000);
   if (!zerados) q = q.neq('saldo', 0);
   const lista = (await ler(q)).filter(x => contem(x, ['sku', 'nome', 'produto', 'cor1', 'tamanho'], busca));
-  alvo.innerHTML = `<div class="filtros">${filtroBusca}</div>
+  alvo.innerHTML = `${botoesVista()}<div class="filtros">${filtroBusca}</div>
     <label class="peq"><input type="checkbox" id="zer" ${zerados ? 'checked' : ''}> mostrar SKUs sem movimento</label>
     <p class="muted peq">${num(lista.length)} SKUs · saldo total ${num(lista.reduce((a, x) => a + Number(x.saldo), 0))}</p>
     <div class="tabela-wrap"><table><thead><tr><th>SKU</th><th>Produto</th><th>Kit</th><th>Cores</th><th>Tam.</th><th class="n">Entradas</th><th class="n">Saídas</th><th class="n">Saldo</th><th>Último mov.</th></tr></thead>
@@ -148,6 +150,7 @@ export async function render(el) {
       <td class="n forte">${Number(x.saldo) < 0 ? chip(num(x.saldo), 'erro') : num(x.saldo)}</td><td class="peq">${x.ultimo_mov ? data(x.ultimo_mov) : ''}</td></tr>`).join('')
       || '<tr><td colspan="9" class="vazio">Nenhum SKU.</td></tr>'}</tbody></table></div>`;
   alvo.querySelector('#zer').onchange = (e) => { zerados = e.target.checked; render(el); };
+  ligarVista(el, alvo);
   ligarBusca();
 }
 
@@ -303,4 +306,50 @@ function imprimirProducao(falta, arquivo) {
     <div><h1 style="margin:0;font-size:15px">Para produzir — pedidos sem estoque</h1><div style="font-size:9px">${data(hojeISO())} · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · arquivo ${h(arquivo)} · ${num(falta.reduce((s, i) => s + i.falta, 0))} peças</div></div>
     <img src="img/logo-gms-pb.png" style="height:26px"></div>${blocos}
     <p style="font-size:8.5px;margin-top:8px">Falta = peças dos pedidos em aberto − estoque atual. (fac.) = quantas dessa cor/tamanho estão nas facções agora.</p></div>`);
+}
+
+// ---------------- Saldo em cards: um card por modelo (com foto da ficha), grade cor × tamanho ----------------
+const botoesVista = () => `<div class="abas" style="margin:4px 0 10px"><button data-vista="cards" class="${vistaSaldo === 'cards' ? 'ativo' : ''}">Cards por modelo</button><button data-vista="lista" class="${vistaSaldo === 'lista' ? 'ativo' : ''}">Lista por SKU</button></div>`;
+function ligarVista(el, alvo) { alvo.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { vistaSaldo = b.dataset.vista; render(el); }); }
+
+async function saldoCards(el, alvo) {
+  alvo.innerHTML = '<div class="vazio">Carregando…</div>';
+  const [skus, fichas, cad] = await Promise.all([
+    ler(db.from('v_sku_saldo').select('*').order('sku').limit(5000)),
+    ler(db.from('fichas_produto').select('produto_id,foto_frente,foto_costas')),
+    cadastros(db),
+  ]);
+  // só peças físicas (o kit virtual não tem estoque próprio: baixa nas cores)
+  const fis = skus.filter(x => !(String(x.kit || '').trim() && [x.cor1, x.cor2, x.cor3].filter(Boolean).length > 1));
+  const ordT = new Map(cad.tamanhos.map(t => [String(t.nome).toUpperCase(), t.ordem ?? 99]));
+  const mods = new Map();
+  fis.forEach(x => { const k = x.produto_id || 'n:' + (x.nome || x.sku); if (!mods.has(k)) mods.set(k, []); mods.get(k).push(x); });
+  let cards = [...mods.entries()].map(([k, ls]) => {
+    const p = cad.produtos.find(pp => pp.id === ls[0].produto_id);
+    const f = fichas.find(ff => ff.produto_id === ls[0].produto_id);
+    return { k, ls, nome: p ? p.nome : (ls[0].nome || ls[0].produto || ls[0].sku), codigo: p ? Number(p.codigo) || 1e9 : 1e9, foto: f?.foto_frente || f?.foto_costas || '', total: ls.reduce((a, x) => a + Number(x.saldo), 0) };
+  });
+  cards = cards.filter(c => (!soComEstoque || c.total > 0) && (!busca || [c.nome, ...c.ls.map(x => x.sku + ' ' + x.cor1)].join(' ').toLowerCase().includes(busca.toLowerCase())))
+    .sort((a, b) => a.codigo - b.codigo || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const grade = (ls) => {
+    const tams = [...new Set(ls.map(x => x.tamanho || '—'))].sort((a, b) => (ordT.get(String(a).toUpperCase()) ?? 99) - (ordT.get(String(b).toUpperCase()) ?? 99));
+    const cores = [...new Set(ls.map(x => x.cor1 || '—'))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const v = (c, t) => ls.filter(x => (x.cor1 || '—') === c && (x.tamanho || '—') === t).reduce((a, x) => a + Number(x.saldo), 0);
+    const tem = (c, t) => ls.some(x => (x.cor1 || '—') === c && (x.tamanho || '—') === t);
+    return `<table class="grade-est"><thead><tr><th>Cor</th>${tams.map(t => `<th class="n">${h(t)}</th>`).join('')}<th class="n">Total</th></tr></thead>
+      <tbody>${cores.map(c => `<tr><td>${h(c)}</td>${tams.map(t => { const n = v(c, t); return `<td class="n ${n < 0 ? 'neg' : n === 0 ? 'zero' : ''}">${tem(c, t) ? num(n) : ''}</td>`; }).join('')}
+        <td class="n forte">${num(tams.reduce((a, t) => a + v(c, t), 0))}</td></tr>`).join('')}</tbody></table>`;
+  };
+  alvo.innerHTML = `${botoesVista()}
+    <div class="filtros"><label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Modelo, SKU, cor…"></label>
+      <label class="campo" style="align-self:end"><span><input type="checkbox" id="soest" ${soComEstoque ? 'checked' : ''}> Só modelos com estoque</span></label></div>
+    <p class="muted peq">${num(cards.length)} modelo(s) · ${num(cards.reduce((a, c) => a + c.total, 0))} peças em estoque</p>
+    <div class="est-cards">${cards.map(c => `<div class="est-card">
+        <div class="est-foto">${c.foto ? `<img src="${h(c.foto)}" alt="" loading="lazy">` : `<span>${h((c.nome.split('|').pop() || '?').trim().slice(0, 1))}</span><small>sem foto</small>`}</div>
+        <div class="est-corpo"><div class="est-tit"><b>${h(c.nome)}</b><span class="est-tot ${c.total > 0 ? 'ok' : ''}">${num(c.total)}</span></div>
+          ${grade(c.ls)}</div></div>`).join('') || '<div class="vazio">Nenhum modelo.</div>'}</div>
+    <p class="muted peq">A foto vem da ficha técnica do produto (📷 Foto frente). Kits não aparecem aqui: o estoque deles é o das cores que compõem o kit.</p>`;
+  ligarVista(el, alvo);
+  alvo.querySelector('#fb').onchange = (e) => { busca = e.target.value; render(el); };
+  alvo.querySelector('#soest').onchange = (e) => { soComEstoque = e.target.checked; render(el); };
 }
