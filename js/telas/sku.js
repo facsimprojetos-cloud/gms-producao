@@ -26,14 +26,14 @@ async function carregarXlsx() {
 async function sha256(buf) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''); }
 const celula = (v) => v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : String(v ?? '').trim();
 
-async function lerArquivo(file) {
-  if (file.size > 8 * 1024 * 1024) throw new Error('Arquivo maior que 8 MB.');
+async function lerArquivo(file, maxLinhas = 3000) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Arquivo maior que 20 MB.');
   const XLSX = await carregarXlsx();
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array', cellDates: true });
   const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
   if (rows.length < 2) throw new Error('O arquivo não tem linhas de venda.');
-  if (rows.length - 1 > 3000) throw new Error('Envie até 3000 linhas por arquivo.');
+  if (rows.length - 1 > maxLinhas) throw new Error(`Envie até ${num(maxLinhas)} linhas por arquivo.`);
   const cab = rows[0].map(c => String(c ?? '').trim());
   const mapa = {};
   CAMPOS.forEach(([k, , re]) => { mapa[k] = cab.findIndex((c, i) => re.test(semAcento(c)) && !Object.values(mapa).includes(i)); });
@@ -137,7 +137,7 @@ export async function render(el) {
     return;
   }
 
-  if (vistaSaldo === 'cards') return saldoCards(el, alvo);
+  return saldoCards(el, alvo);
   let q = db.from('v_sku_saldo').select('*').order('sku').limit(5000);
   if (!zerados) q = q.neq('saldo', 0);
   const lista = (await ler(q)).filter(x => contem(x, ['sku', 'nome', 'produto', 'cor1', 'tamanho'], busca));
@@ -240,7 +240,7 @@ async function telaAbertos(el, alvo) {
       <label class="campo">Arquivo (.xlsx ou .csv)<input type="file" id="arqab" accept=".xlsx,.xls,.csv"></label></div>`;
     alvo.querySelector('#arqab').onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
-      try { cmp = { arq: await lerArquivo(f), res: null }; render(el); } catch (err) { toast(err.message, 'erro'); }
+      try { cmp = { arq: await lerArquivo(f, 20000), res: null }; render(el); } catch (err) { toast(err.message, 'erro'); }
     };
     return;
   }
@@ -262,7 +262,7 @@ async function telaAbertos(el, alvo) {
       <div><span class="muted peq">Faltam</span><div class="forte" style="font-size:1.2rem;color:#b91c1c">${num(tot('falta'))}</div></div>
       <div><span class="muted peq">SKUs com falta</span><div class="forte" style="font-size:1.2rem">${num(itens.filter(i => i.falta > 0).length)} de ${num(itens.length)}</div></div>
       ${r.problemas.length ? `<div><span class="muted peq">Linhas com problema</span><div class="forte" style="font-size:1.2rem">${num(r.problemas.length)}</div></div>` : ''}</div>
-    <div class="filtros"><label class="campo"><span><input type="checkbox" id="sofalta" ${soFalta ? 'checked' : ''}> Só o que falta</span></label>
+    <div class="filtros"><label class="chk"><input type="checkbox" id="sofalta" ${soFalta ? 'checked' : ''}> Só o que falta</label>
       <label class="campo">Buscar<input id="bab" value="${h(busca)}" placeholder="SKU, modelo, cor…"></label>
       <div class="acoes" style="align-self:end"><button class="btn" id="impprod" ${tot('falta') ? '' : 'disabled'}>🖨 Relatório para produção</button></div></div>
     <div class="tabela-wrap"><table><thead><tr><th>SKU</th><th>Modelo</th><th>Cor</th><th>Tam.</th><th class="n">Pedidos</th><th class="n">Precisa</th><th class="n">Estoque</th><th class="n">Falta</th><th class="n">Na facção</th></tr></thead>
@@ -270,21 +270,32 @@ async function telaAbertos(el, alvo) {
         <td class="n">${num(i.pedidos)}</td><td class="n">${num(i.necessario)}</td><td class="n">${num(i.estoque)}</td>
         <td class="n forte">${i.falta ? chip(num(i.falta), 'erro') : chip('ok', 'ok')}</td><td class="n">${i.em_faccao ? num(i.em_faccao) : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="vazio">Nada a mostrar.</td></tr>'}</tbody></table></div>
     <p class="peq muted">"Na facção" = peças desse modelo/cor/tamanho que estão nas facções agora (podem cobrir a falta quando voltarem).</p>
-    ${r.problemas.length ? `<h3 style="margin-top:14px">Linhas que não entraram na conta</h3><div class="tabela-wrap"><table><thead><tr><th class="n">Linha</th><th>Pedido</th><th>SKU</th><th class="n">Qtd</th><th>Motivo</th></tr></thead><tbody>
-      ${r.problemas.map(m => `<tr><td class="n">${h(m.linha)}</td><td>${h(m.pedido || '')}</td><td>${h(m.sku)}</td><td class="n">${num(m.qtd)}</td><td class="peq">${h(m.motivo)}</td></tr>`).join('')}</tbody></table></div>
-      <p class="peq muted">Cadastre esses SKUs (aba Pendências / cadastro de SKU) e compare de novo.</p>` : ''}` : ''}`;
+    ${r.problemas.length ? (() => { const g = new Map(); r.problemas.forEach(m => { const k = m.sku; if (!g.has(k)) g.set(k, { sku: k, qtd: 0, linhas: 0, motivo: m.motivo }); const x = g.get(k); x.qtd += Number(m.qtd) || 0; x.linhas += Number(m.linhas) || 1; });
+      const ls = [...g.values()].sort((a, b) => b.qtd - a.qtd);
+      return `<h3 style="margin-top:14px">SKUs que não entraram na conta <span class="muted peq">${num(ls.length)} SKUs · ${num(ls.reduce((a, x) => a + x.qtd, 0))} peças</span></h3>
+      <p class="peq muted">Cadastre cada SKU dizendo de qual produto, cor e tamanho ele é (ou o kit e as cores). O cadastro vale para sempre: na próxima comparação e na baixa de vendas ele já é reconhecido.</p>
+      <div class="tabela-wrap"><table><thead><tr><th>SKU no Upseller</th><th class="n">Linhas</th><th class="n">Peças</th><th>Motivo</th><th></th></tr></thead><tbody>
+      ${ls.map(m => `<tr><td>${h(m.sku)}</td><td class="n">${num(m.linhas)}</td><td class="n">${num(m.qtd)}</td><td class="peq">${h(m.motivo)}</td>
+        <td>${tem('estoque') && /não cadastrado/i.test(m.motivo || '') ? `<button class="btn peq" data-cad="${h(m.sku)}">Cadastrar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`; })() : ''}` : ''}`;
   alvo.querySelector('#trocar').onclick = () => { cmp = null; render(el); };
   alvo.querySelectorAll('[data-m]').forEach(sel => sel.onchange = () => { a.mapa[sel.dataset.m] = Number(sel.value); cmp.res = null; render(el); });
   alvo.querySelector('#comparar').onclick = async () => {
     if (a.mapa.sku < 0 || a.mapa.qtd < 0) return toast('Escolha as colunas de SKU e quantidade.', 'erro');
     const pega = (row, k) => a.mapa[k] >= 0 ? celula(row[a.mapa[k]]) : null;
-    const linhas = a.rows.map((row, i) => ({ linha: i + 2, pedido: pega(row, 'pedido'), sku: pega(row, 'sku'), qtd: pega(row, 'qtd') })).filter(l => l.sku);
+    // soma por SKU antes de enviar (arquivo grande vira poucas centenas de linhas)
+    const porSku = new Map();
+    a.rows.forEach((row) => { const sku = pega(row, 'sku'); if (!sku) return; const q = Number(String(pega(row, 'qtd') || '1').replace(',', '.')) || 0;
+      const x = porSku.get(sku) || { sku, qtd: 0, linhas: 0, pedidos: [] }; x.qtd += q; x.linhas++; const pd = pega(row, 'pedido'); if (pd) x.pedidos.push(pd); porSku.set(sku, x); });
+    const linhas = [...porSku.values()].map(x => ({ ...x, qtd: String(Math.round(x.qtd)) }));
     const res = await chamar(db, 'upseller_comparar', { p_linhas: linhas });
     if (res) { cmp.res = res; render(el); }
   };
   alvo.querySelector('#sofalta')?.addEventListener('change', (e) => { soFalta = e.target.checked; render(el); });
   alvo.querySelector('#bab')?.addEventListener('change', (e) => { busca = e.target.value; render(el); });
   alvo.querySelector('#impprod')?.addEventListener('click', () => imprimirProducao(itens.filter(i => i.falta > 0), a.nome));
+  alvo.querySelectorAll('[data-cad]').forEach(b => b.onclick = () => cadastrarSku(b.dataset.cad, async (d) => {
+    if (await chamar(db, 'cadastrar_sku', { d })) { toast('SKU cadastrado. Comparando de novo…', 'ok'); alvo.querySelector('#comparar').click(); }
+  }));
 }
 
 // relatório para a produção: o que falta, por modelo, em grade cor × tamanho
@@ -309,7 +320,7 @@ function imprimirProducao(falta, arquivo) {
 }
 
 // ---------------- Saldo em cards: um card por modelo (com foto da ficha), grade cor × tamanho ----------------
-const botoesVista = () => `<div class="abas" style="margin:4px 0 10px"><button data-vista="cards" class="${vistaSaldo === 'cards' ? 'ativo' : ''}">Cards por modelo</button><button data-vista="lista" class="${vistaSaldo === 'lista' ? 'ativo' : ''}">Lista por SKU</button></div>`;
+const botoesVista = () => '';
 function ligarVista(el, alvo) { alvo.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { vistaSaldo = b.dataset.vista; render(el); }); }
 
 async function saldoCards(el, alvo) {
@@ -342,7 +353,7 @@ async function saldoCards(el, alvo) {
   };
   alvo.innerHTML = `${botoesVista()}
     <div class="filtros"><label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Modelo, SKU, cor…"></label>
-      <label class="campo" style="align-self:end"><span><input type="checkbox" id="soest" ${soComEstoque ? 'checked' : ''}> Só modelos com estoque</span></label></div>
+      <label class="chk"><input type="checkbox" id="soest" ${soComEstoque ? 'checked' : ''}> Só modelos com estoque</label></div>
     <p class="muted peq">${num(cards.length)} modelo(s) · ${num(cards.reduce((a, c) => a + c.total, 0))} peças em estoque</p>
     <div class="est-cards">${cards.map(c => `<div class="est-card">
         <div class="est-foto">${c.foto ? `<img src="${h(c.foto)}" alt="" loading="lazy">` : `<span>${h((c.nome.split('|').pop() || '?').trim().slice(0, 1))}</span><small>sem foto</small>`}</div>
