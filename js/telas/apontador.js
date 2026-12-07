@@ -293,10 +293,16 @@ async function lista(alvo, el) {
       ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}<label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Produto, função, lote…"></label></div>
     <p class="muted peq">${num(filtrada.length)} lançamentos · realizado ${num(tot.r)}${soApontador() ? '' : ` · meta ${num(tot.m)}`}</p>
     ${soApontador() ? tabelaSimples(filtrada, true) : tabela(filtrada, true)}`;
-  alvo.querySelector('#fde').onchange = (e) => { fData = e.target.value; render(el); };
-  alvo.querySelector('#fate').onchange = (e) => { fAte = e.target.value; render(el); };
-  alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; render(el); };
-  alvo.querySelector('#fb').onchange = (e) => { busca = e.target.value; render(el); };
+  // recarrega só a lista (render(el) sem a rota voltava para a tela de apontamento);
+  // a data só é aplicada quando estiver completa, para não atrapalhar a digitação
+  const dataOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2020-01-01';
+  let tmr;
+  const aoDigitarData = (campo) => (e) => { clearTimeout(tmr); const v = e.target.value; if (!dataOk(v)) return;
+    tmr = setTimeout(() => { if (campo === 'de') fData = v; else fAte = v; lista(alvo, el); }, 800); };
+  alvo.querySelector('#fde').addEventListener('input', aoDigitarData('de'));
+  alvo.querySelector('#fate').addEventListener('input', aoDigitarData('ate'));
+  alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; lista(alvo, el); };
+  alvo.querySelector('#fb').onchange = (e) => { busca = e.target.value; lista(alvo, el); };
   alvo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
     const a = filtrada.find(x => x.id === b.dataset.ed);
     lancar(alvo, el, { id: a.id, data: a.data, hora: a.hora, operador: a.operador_id, produto: a.produto_id, funcao: a.processo_id, lote: a.lote,
@@ -304,7 +310,7 @@ async function lista(alvo, el) {
   });
   alvo.querySelectorAll('[data-ex]').forEach(b => b.onclick = async () => {
     const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai do apontador e do indicador. Fica registrado na auditoria.');
-    if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: b.dataset.ex, p_motivo: motivo })) { toast('Excluído.', 'ok'); render(el); }
+    if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: b.dataset.ex, p_motivo: motivo })) { toast('Excluído.', 'ok'); lista(alvo, el); }
   });
 }
 
