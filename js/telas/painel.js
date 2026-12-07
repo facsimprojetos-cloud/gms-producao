@@ -174,7 +174,7 @@ async function eficienciaOperadores(alvo) {
         <span class="pg-nome">${rot(o)}</span>
         <div class="pg-trilho" style="position:relative"><div class="pg-fill ef-${corEf(o.media)}" style="width:${(o.media || 0) / max * 100}%"></div><span class="ef-meta" style="left:${100 / max}%"></span></div>
         <b>${pct(o.media)}</b><span class="peq muted pg-ext">${o.dias} dia(s)${o.faltas ? ` · <span style="color:#b91c1c">${o.faltas} falta(s)</span>` : ''}</span></div>`).join('')}</div>
-      <p class="peq muted">Linha branca = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), média dos dias sem falta — mesma conta do relatório mensal e da TV.</p>`
+      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), média dos dias sem falta — mesma conta do relatório mensal e da TV.</p>`
       : '<div class="vazio">Sem apontamentos no período.</div>'}`;
   alvo.querySelectorAll('[data-op]').forEach(x => x.onclick = () => lancamentosOperador(x.dataset.op, x.dataset.nome, x.dataset.de, x.dataset.ate));
 }
