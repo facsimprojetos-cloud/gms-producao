@@ -7,15 +7,15 @@ let de = hojeISO().slice(0, 8) + '01', ate = hojeISO();
 
 const pct = (v, d = 1) => v == null ? '—' : num(v * 100, d) + '%';
 const kpi = (rot, val, tipo = '', sub = '') => `<div class="kpi ${tipo}"><div class="rot">${h(rot)}</div><div class="val">${val}</div>${sub ? `<div class="peq muted">${sub}</div>` : ''}</div>`;
-const dm = (d) => { const [, m, dd] = String(d).split('-'); return `${dd}/${m}`; };
+const dm = (d) => { const [, m, dd] = String(d).slice(0, 10).split('-'); return `${dd}/${m}`; };
 
 // barras verticais por dia (com o número em cima)
 function barrasDia(lista, chave = 'q', extra = null) {
   if (!lista.length) return '<div class="vazio">Sem dados no período.</div>';
   const max = Math.max(...lista.map(x => Number(x[chave]) || 0), 1);
   return `<div class="pg-colunas">${lista.map(x => { const v = Number(x[chave]) || 0, e = extra ? Number(x[extra]) || 0 : 0;
-    return `<div class="pg-col" title="${data(x.d)}: ${num(v)}"><span class="pg-num">${num(v)}</span>
-      <div class="pg-bar" style="height:${v / max * 100}%">${extra && e ? `<i style="height:${e / v * 100}%"></i>` : ''}</div><span class="pg-rot">${dm(x.d)}</span></div>`; }).join('')}</div>`;
+    return `<div class="pg-col" title="${dm(x.d)}: ${num(v)}${extra ? ` · travete ${num(e)}` : ''}"><div class="pg-area"><span class="pg-num">${num(v)}</span>
+      <div class="pg-bar" style="height:${v / max * 100}%">${extra && e ? `<i style="height:${e / v * 100}%"></i>` : ''}</div></div><span class="pg-rot">${dm(x.d)}</span></div>`; }).join('')}</div>`;
 }
 // barras horizontais (ranking)
 function ranking(lista, rot, val, limite = 15, extra = null, extraRot = '') {
@@ -93,7 +93,7 @@ async function carregar(el) {
     const p = r.interna;
     alvo.innerHTML = `<div class="grade g4">${kpi('Peças produzidas (todas as operações)', num(p.total))}${kpi('Saíram da travete', num(p.travete), '', 'peças lançadas na travete (cada parte do conjunto conta)')}
         ${kpi('Média por dia', num(p.dias ? Math.round(p.total / p.dias) : 0), '', `${p.dias} dia(s)`)}${kpi('Eficiência média', pct(p.eficiencia), p.eficiencia >= 1 ? 'ok' : p.eficiencia >= .8 ? 'alerta' : 'erro', 'mesma conta do relatório mensal')}</div>
-      <div class="card" style="margin-top:14px"><h2>Produção por dia <span class="muted peq">parte escura = travete</span></h2>${barrasDia(p.por_dia, 'q', 't')}</div>
+      <div class="card" style="margin-top:14px"><h2>Produção por dia</h2><p class="peq muted" style="margin-top:-4px"><span class="pg-leg" style="background:#c9a23a"></span>todas as operações (barra inteira) <span class="pg-leg" style="background:#7c6a3a;margin-left:12px"></span>parte que foi lançada na travete</p>${barrasDia(p.por_dia, 'q', 't')}</div>
       <div class="card" style="margin-top:14px"><h2>Por operação</h2>${ranking(p.por_processo, 'p', 'q', 15)}</div>`;
   }
 }

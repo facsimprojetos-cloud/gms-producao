@@ -388,3 +388,7 @@ label.chk input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;padd
 .pg-lin b{text-align:right}
 .pg-ext{text-align:left}
 @media(max-width:700px){.pg-lin{grid-template-columns:110px 1fr 60px}.pg-ext{display:none}}
+.pg-colunas{height:250px;padding-top:4px}
+.pg-area{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-top:18px;min-height:0}
+.pg-bar i{background:#7c6a3a}
+.pg-leg{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-right:5px}
