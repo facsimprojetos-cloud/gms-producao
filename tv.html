@@ -64,7 +64,7 @@
   <div class="progresso" id="progresso"><i id="prog"></i><span id="prog-txt"></span></div>
   <div class="kpis" id="kpis"></div>
   <div class="corpo" id="corpo"><div class="aviso">Carregando…</div></div>
-  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado · falta = 0% <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
+  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado · falta = 0% · peças finalizadas = saíram da travete <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
 </div>
 <script>
   const URL_SB = 'https://swledaccsxcqpffjvtdh.supabase.co', CHAVE_PUB = 'sb_publishable_CP90sN-553zB3BfUW05NTA_S5ZVPNrP';
@@ -115,8 +115,8 @@
       const dt = ontem && dados.ontem_data ? new Date(dados.ontem_data + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) : '';
       const med = ls.length ? ls.reduce((a, x) => a + Number(x.media || 0), 0) / ls.length : null;
       k.innerHTML = `${ontem ? `<div class="kpi"><span>Dia anterior</span><b style="font-size:3.4vh;text-transform:capitalize">${esc(dt)}</b></div>` : ''}<div class="kpi"><span>Média ${ontem ? 'do dia anterior' : 'de hoje'}</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
-        <div class="kpi"><span>Operadores</span><b>${ls.length}</b></div><div class="kpi"><span>Peças lançadas</span><b>${num(ls.reduce((a, x) => a + Number(x.pecas || 0), 0))}</b></div>`;
-      c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, sub: o.falta ? 'falta' : `${num(o.pecas)} peças` })))
+        <div class="kpi"><span>Operadores</span><b>${ls.length}</b></div><div class="kpi"><span>Peças finalizadas</span><b>${num(ontem ? dados.fin_ontem : dados.fin_hoje)}</b></div>`;
+      c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, sub: o.falta ? 'falta' : '' })))
         : `<div class="aviso">${ontem ? 'Sem apontamentos no dia anterior.' : 'Ainda não há apontamentos lançados hoje.'}</div>`;
     } else {
       const ls = (dados.mes || []).filter(o => o.media != null);
@@ -124,7 +124,7 @@
       const max = Math.max(1.2, ...ls.map(o => Number(o.media)));
       const mes = new Date(dados.hoje + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long' }).toUpperCase() + '/' + dados.hoje.slice(0, 4);
       k.innerHTML = `<div class="kpi"><span>Média do mês</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
-        <div class="kpi"><span>Dias trabalhados</span><b>${dados.dias_mes || 0}</b></div><div class="kpi"><span>Mês</span><b style="font-size:3.6vh">${mes}</b></div>`;
+        <div class="kpi"><span>Dias trabalhados</span><b>${dados.dias_mes || 0}</b></div><div class="kpi"><span>Peças finalizadas</span><b>${num(dados.fin_mes)}</b></div><div class="kpi"><span>Mês</span><b style="font-size:3.6vh">${mes}</b></div>`;
       c.innerHTML = ls.length ? barras(ls.map(o => ({ ...o, sub: `${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}` })))
         : '<div class="aviso">Sem apontamentos no mês.</div>';
     }
