@@ -333,53 +333,52 @@ async function lista(alvo, el) {
 
 // ---------------- Indicador (aba INDICADOR da planilha) ----------------
 async function indicador(alvo, el) {
+  // mesma conta da planilha (gms._indicador): média das faixas com vazio = 0, sem as faixas de almoço do grupo
   const [ini, fim] = limitesMes(mes);
-  const [linhas, horarios] = await Promise.all([
-    ler(db.from('v_indicador_hora').select('*').gte('data', ini).lt('data', fim).order('data').limit(10000)),
+  const ate = new Date(fim + 'T12:00:00'); ate.setDate(ate.getDate() - 1);
+  const [{ data: linhas, error }, horarios] = await Promise.all([
+    db.rpc('indicador_periodo', { p_ini: ini, p_fim: ate.toLocaleDateString('en-CA') }),
     ler(db.from('horarios').select('*').order('ordem')),
   ]);
+  if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
   const faixas = horarios.map(x => x.hora.slice(0, 5));
-  const mapa = new Map();
-  linhas.forEach(l => {
-    const k = l.data + '|' + l.operador;
-    if (!mapa.has(k)) mapa.set(k, { data: l.data, operador: l.operador, grupo: l.grupo_almoco, h: {} });
-    mapa.get(k).h[l.hora.slice(0, 5)] = l.eficiencia;
-  });
   const cor = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro';
-  const linhasTab = [...mapa.values()].filter(r => !fOper || r.operador === fOper).sort((a, b) => b.data.localeCompare(a.data) || a.operador.localeCompare(b.operador));
+  const linhasTab = (linhas || []).filter(r => !fOper || r.operador === fOper);
   alvo.innerHTML = `
-    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>${filtroSel('fop', 'Operador', distintos([...mapa.values()], 'operador'), fOper)}</div>
-    <p class="muted peq">Eficiência média dos lançamentos de cada faixa de hora (mesma conta da aba INDICADOR).</p>
-    <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Operador</th>${faixas.map(f => `<th class="n">${f}</th>`).join('')}<th class="n">Média</th></tr></thead>
-    <tbody>${linhasTab.map(r => {
-      const vals = faixas.map(f => r.h[f]).filter(v => v != null);
-      const media = vals.length ? vals.reduce((a, b) => a + Number(b), 0) / vals.length : null;
-      return `<tr><td>${data(r.data)}</td><td>${h(r.operador)}</td>${faixas.map(f => `<td class="n">${r.h[f] != null ? `<span class="chip ${cor(r.h[f])}">${num(r.h[f] * 100, 0)}%</span>` : ''}</td>`).join('')}
-        <td class="n forte">${media != null ? num(media * 100, 1) + '%' : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="${faixas.length + 3}" class="vazio">Sem lançamentos no mês.</td></tr>`}</tbody></table></div>`;
+    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}</div>
+    <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador — mesma conta da aba INDICADOR da planilha.</p>
+    <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f}</th>`).join('')}<th class="n">Média</th></tr></thead>
+    <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' ' + chip('falta', 'erro') : ''}</td>
+      ${faixas.map(f => { const v = r.faixas ? r.faixas[f] : null; return `<td class="n">${v != null ? `<span class="chip ${cor(v)}">${num(v * 100, 0)}%</span>` : ''}</td>`; }).join('')}
+      <td class="n forte">${r.media != null ? num(r.media * 100, 1) + '%' : ''}</td></tr>`).join('') || `<tr><td colspan="${faixas.length + 4}" class="vazio">Sem lançamentos no mês.</td></tr>`}</tbody></table></div>`;
   alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
   alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; render(el); };
 }
 
 // ---------------- Mensal por operador ----------------
 async function mensal(alvo, el) {
+  // RELATÓRIO MENSAL da planilha: média do dia = soma das faixas ÷ 9,5 (seg–qui) ou ÷ 6 (sex); média do mês = média desses dias
   const [ini, fim] = limitesMes(mes);
-  const linhas = await ler(db.from('v_indicador_hora').select('*').gte('data', ini).lt('data', fim).limit(10000));
+  const ate = new Date(fim + 'T12:00:00'); ate.setDate(ate.getDate() - 1);
+  const { data: linhas, error } = await db.rpc('indicador_periodo', { p_ini: ini, p_fim: ate.toLocaleDateString('en-CA') });
+  if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
   const ops = new Map();
-  linhas.forEach(l => {
-    if (!ops.has(l.operador)) ops.set(l.operador, { operador: l.operador, dias: new Set(), efs: [], real: 0, meta: 0 });
-    const o = ops.get(l.operador);
-    o.dias.add(l.data); o.real += Number(l.realizado || 0); o.meta += Number(l.meta || 0);
-    if (l.eficiencia != null) o.efs.push(Number(l.eficiencia));
+  (linhas || []).forEach(l => {
+    if (!ops.has(l.operador)) ops.set(l.operador, { operador: l.operador, codigo: l.codigo, dias: 0, faltas: 0, sem: [], com: [], real: 0 });
+    const o = ops.get(l.operador); o.real += Number(l.realizado || 0);
+    if (l.falta) o.faltas++; else if (l.media_t != null) o.dias++;
+    if (l.media_t != null) { o.com.push(Number(l.media_t)); if (!l.falta) o.sem.push(Number(l.media_t)); }
   });
-  const lista = [...ops.values()].map(o => ({ ...o, media: o.efs.length ? o.efs.reduce((a, b) => a + b, 0) / o.efs.length : null }))
-    .sort((a, b) => (b.media ?? -1) - (a.media ?? -1));
+  const med = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const lista = [...ops.values()].map(o => ({ ...o, mSem: med(o.sem), mCom: med(o.com) })).sort((a, b) => (b.mSem ?? -1) - (a.mSem ?? -1));
+  const c = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro');
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label></div>
-    <div class="tabela-wrap"><table><thead><tr><th>Operador</th><th class="n">Dias</th><th class="n">Faixas lançadas</th><th class="n">Realizado</th><th class="n">Eficiência média</th></tr></thead>
-    <tbody>${lista.map(o => `<tr><td>${h(o.operador)}</td><td class="n">${o.dias.size}</td><td class="n">${o.efs.length}</td><td class="n">${num(o.real)}</td>
-      <td class="n forte">${o.media != null ? chip(num(o.media * 100, 1) + '%', o.media >= 1 ? 'ok' : o.media >= 0.8 ? 'alerta' : 'erro') : ''}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="vazio">Sem lançamentos no mês.</td></tr>'}</tbody></table></div>`;
+    <p class="muted peq">Mesma conta do RELATÓRIO MENSAL da planilha. Média do dia = soma das faixas ÷ 9,5 h (segunda a quinta) ou ÷ 6 h (sexta).</p>
+    <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média sem falta</th><th class="n">Média com falta</th><th class="n">Qtd realizada</th></tr></thead>
+    <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
+      <td class="n forte">${c(o.mSem)}</td><td class="n">${c(o.mCom)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
+      || '<tr><td colspan="7" class="vazio">Sem lançamentos no mês.</td></tr>'}</tbody></table></div>`;
   alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
 }
 

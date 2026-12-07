@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PAINEL PRODUÇÃO GMS</title>
+<link rel="icon" href="img/favicon.png">
+<style>
+  :root { --fundo:#081210; --card:#0f201b; --linha:#1d3a31; --txt:#eef3f1; --sub:#9fb3ac; --ouro:#d4a72c; --ok:#22c55e; --al:#f59e0b; --er:#ef4444; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--txt); font-family: Inter, "Segoe UI", Arial, sans-serif; overflow: hidden; }
+  .tela { height: 100vh; display: flex; flex-direction: column; padding: 1.6vh 2vw; gap: 1.6vh; }
+  header { display: flex; align-items: center; gap: 1.5vw; }
+  header img { height: 7vh; }
+  header h1 { margin: 0; font-size: 4vh; letter-spacing: .08em; font-weight: 900; flex: 1; }
+  header h1 small { display: block; font-size: 2vh; letter-spacing: .02em; color: var(--ouro); font-weight: 700; }
+  .relogio { text-align: right; font-weight: 800; font-size: 4.2vh; line-height: 1; }
+  .relogio small { display: block; font-size: 1.8vh; color: var(--sub); font-weight: 600; margin-top: .6vh; }
+  .abas { display: flex; gap: .8vw; }
+  .abas span { padding: .8vh 1.4vw; border-radius: 99px; border: 2px solid var(--linha); color: var(--sub); font-weight: 800; font-size: 2vh; }
+  .abas span.on { background: var(--ouro); border-color: var(--ouro); color: #111; }
+  .kpis { display: flex; gap: 1.2vw; }
+  .kpi { background: var(--card); border: 1px solid var(--linha); border-radius: 1.4vh; padding: 1.2vh 1.6vw; min-width: 14vw; }
+  .kpi span { display: block; color: var(--sub); font-size: 1.7vh; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+  .kpi b { font-size: 4.6vh; font-weight: 900; }
+  .corpo { flex: 1; min-height: 0; background: var(--card); border: 1px solid var(--linha); border-radius: 1.6vh; padding: 1.4vh 1.2vw; overflow: hidden; }
+  table { width: 100%; border-collapse: separate; border-spacing: .35vw .7vh; }
+  th { color: var(--sub); font-size: 1.8vh; font-weight: 800; text-align: center; }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: center; font-size: 2.3vh; font-weight: 800; border-radius: .8vh; padding: .9vh .2vw; background: #13271f; }
+  td.cod { font-size: 3vh; color: var(--ouro); background: transparent; padding-left: .4vw; }
+  td.vazio { color: #3f5b52; font-weight: 600; }
+  td.ok { background: rgba(34,197,94,.22); color: #86efac; }
+  td.al { background: rgba(245,158,11,.22); color: #fcd34d; }
+  td.er { background: rgba(239,68,68,.2); color: #fca5a5; }
+  td.med { font-size: 3vh; }
+  .barras { display: flex; flex-direction: column; gap: 1.1vh; height: 100%; justify-content: flex-start; }
+  .barra { display: grid; grid-template-columns: 7vw 1fr 10vw; align-items: center; gap: 1vw; }
+  .barra .c { font-size: 3.4vh; font-weight: 900; color: var(--ouro); }
+  .barra .t { height: 4.6vh; background: #13271f; border-radius: .9vh; overflow: hidden; position: relative; }
+  .barra .t i { position: absolute; inset: 0 auto 0 0; border-radius: .9vh; }
+  .barra .t .meta { position: absolute; top: -0.4vh; bottom: -0.4vh; width: 3px; background: #fff8; }
+  .barra .v { font-size: 3.4vh; font-weight: 900; text-align: right; }
+  .barra .v small { display: block; font-size: 1.6vh; color: var(--sub); font-weight: 700; }
+  .aviso { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 3.4vh; font-weight: 700; text-align: center; }
+  footer { display: flex; justify-content: space-between; color: var(--sub); font-size: 1.6vh; }
+  .leg i { display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: .3vh; margin: 0 .3vw 0 1vw; vertical-align: middle; }
+</style>
+</head>
+<body>
+<div class="tela">
+  <header>
+    <img src="img/logo-gms.png" alt="GMS">
+    <h1>PAINEL PRODUÇÃO GMS<small id="sub">Eficiência da produção interna</small></h1>
+    <div class="abas"><span id="a-dia">HOJE</span><span id="a-mes">MÊS</span></div>
+    <div class="relogio" id="relogio">--:--<small id="data"></small></div>
+  </header>
+  <div class="kpis" id="kpis"></div>
+  <div class="corpo" id="corpo"><div class="aviso">Carregando…</div></div>
+  <footer><span class="leg">Eficiência = realizado ÷ meta do tempo trabalhado <i style="background:#22c55e"></i>≥ 100% <i style="background:#f59e0b"></i>80–99% <i style="background:#ef4444"></i>&lt; 80%</span><span id="atual"></span></footer>
+</div>
+<script>
+  const URL_SB = 'https://swledaccsxcqpffjvtdh.supabase.co', CHAVE_PUB = 'sb_publishable_CP90sN-553zB3BfUW05NTA_S5ZVPNrP';
+  const chave = new URLSearchParams(location.search).get('k') || '';
+  const params = new URLSearchParams(location.search);
+  const TROCA = (Number(params.get('troca')) || 30) * 1000;      // troca HOJE/MÊS a cada 30 s
+  const ATUALIZA = (Number(params.get('atualiza')) || 60) * 1000; // busca dados a cada 60 s
+  let dados = null, vista = params.get('vista') || 'dia', fixa = !!params.get('vista');
+  const pct = (v, d = 0) => v == null ? '' : (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
+  const cls = (v) => v == null ? 'vazio' : v >= 1 ? 'ok' : v >= .8 ? 'al' : 'er';
+  const cor = (v) => v >= 1 ? '#22c55e' : v >= .8 ? '#f59e0b' : '#ef4444';
+  const num = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function relogio() {
+    const d = new Date();
+    document.getElementById('relogio').firstChild.nodeValue = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('data').textContent = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
+  }
+  async function buscar() {
+    try {
+      const r = await fetch(`${URL_SB}/rest/v1/rpc/gms_painel_tv`, { method: 'POST', headers: { apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_chave: chave }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || 'Erro ao carregar');
+      dados = j; desenhar();
+      document.getElementById('atual').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    } catch (e) {
+      if (!dados) document.getElementById('corpo').innerHTML = `<div class="aviso">${esc(e.message)}<br>Confira o link do painel.</div>`;
+      document.getElementById('atual').textContent = 'Sem conexão — tentando de novo';
+    }
+  }
+  function desenhar() {
+    if (!dados) return;
+    document.getElementById('a-dia').className = vista === 'dia' ? 'on' : '';
+    document.getElementById('a-mes').className = vista === 'mes' ? 'on' : '';
+    const k = document.getElementById('kpis'), c = document.getElementById('corpo');
+    if (vista === 'dia') {
+      const ls = dados.dia || [], fx = dados.faixas || [];
+      const med = ls.length ? ls.reduce((a, x) => a + Number(x.media || 0), 0) / ls.length : null;
+      k.innerHTML = `<div class="kpi"><span>Média do dia</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
+        <div class="kpi"><span>Operadores</span><b>${ls.length}</b></div><div class="kpi"><span>Peças lançadas</span><b>${num(ls.reduce((a, x) => a + Number(x.pecas || 0), 0))}</b></div>`;
+      c.innerHTML = ls.length ? `<table><thead><tr><th>Cód.</th>${fx.map(f => `<th>${f.replace(':00', 'h').replace(':', 'h')}</th>`).join('')}<th>Média</th></tr></thead>
+        <tbody>${ls.map(o => `<tr><td class="cod">${esc(o.codigo)}</td>${fx.map(f => { const v = o.faixas ? o.faixas[f] : null; return `<td class="${v == null ? 'vazio' : cls(v)}">${v == null ? '–' : pct(v)}</td>`; }).join('')}
+          <td class="med ${cls(o.media)}">${pct(o.media, 1)}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="aviso">Ainda não há apontamentos lançados hoje.</div>';
+    } else {
+      const ls = (dados.mes || []).filter(o => o.media != null);
+      const med = ls.length ? ls.reduce((a, x) => a + Number(x.media), 0) / ls.length : null;
+      const max = Math.max(1.2, ...ls.map(o => Number(o.media)));
+      const mes = new Date(dados.hoje + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long' }).toUpperCase() + '/' + dados.hoje.slice(0, 4);
+      k.innerHTML = `<div class="kpi"><span>Média do mês</span><b style="color:${med == null ? 'inherit' : cor(med)}">${med == null ? '—' : pct(med, 1)}</b></div>
+        <div class="kpi"><span>Dias trabalhados</span><b>${dados.dias_mes || 0}</b></div><div class="kpi"><span>Mês</span><b style="font-size:3.6vh">${mes}</b></div>`;
+      c.innerHTML = ls.length ? `<div class="barras">${ls.slice(0, 14).map(o => `<div class="barra"><span class="c">${esc(o.codigo)}</span>
+          <div class="t"><i style="width:${Math.min(100, o.media / max * 100)}%;background:${cor(o.media)}"></i><span class="meta" style="left:${100 / max}%"></span></div>
+          <span class="v">${pct(o.media, 1)}<small>${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}</small></span></div>`).join('')}</div>`
+        : '<div class="aviso">Sem apontamentos no mês.</div>';
+    }
+  }
+  if (!chave) document.getElementById('corpo').innerHTML = '<div class="aviso">Link sem a chave do painel.</div>';
+  else { buscar(); setInterval(buscar, ATUALIZA); }
+  relogio(); setInterval(relogio, 1000 * 15);
+  if (!fixa) setInterval(() => { vista = vista === 'dia' ? 'mes' : 'dia'; desenhar(); }, TROCA);
+</script>
+</body>
+</html>

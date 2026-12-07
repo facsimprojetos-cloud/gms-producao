@@ -372,3 +372,19 @@ table.grade-est th{background:#f6f7f6;font-size:.72rem}
 table.grade-est td.zero{color:#9ca3af}table.grade-est td.neg{color:#b91c1c;font-weight:700}
 label.chk{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:.85rem;align-self:end;padding-bottom:10px;cursor:pointer}
 label.chk input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;padding:0}
+/* painel de gestão */
+.pg-colunas{display:flex;align-items:flex-end;gap:4px;height:230px;overflow-x:auto;padding:22px 2px 0}
+.pg-col{flex:1 0 34px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:34px}
+.pg-bar{width:70%;background:#c9a23a;border-radius:4px 4px 0 0;position:relative;min-height:2px;display:flex;align-items:flex-end}
+.pg-bar i{display:block;width:100%;background:#0c1a15;border-radius:0}
+.pg-num{font-size:.68rem;font-weight:800;margin-bottom:2px;white-space:nowrap}
+.pg-rot{font-size:.66rem;color:var(--sub,#6b7280);margin-top:4px;white-space:nowrap}
+.pg-rank{display:flex;flex-direction:column;gap:6px}
+.pg-lin{display:grid;grid-template-columns:minmax(120px,240px) 1fr 70px 80px;gap:10px;align-items:center;font-size:.85rem}
+.pg-nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-trilho{height:16px;background:#eef0ef;border-radius:8px;overflow:hidden}
+.pg-fill{height:100%;background:#c9a23a;border-radius:8px;display:flex;justify-content:flex-end}
+.pg-fill i{display:block;height:100%;background:#dc2626}
+.pg-lin b{text-align:right}
+.pg-ext{text-align:left}
+@media(max-width:700px){.pg-lin{grid-template-columns:110px 1fr 60px}.pg-ext{display:none}}
