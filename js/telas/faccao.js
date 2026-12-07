@@ -1,7 +1,8 @@
 import { db, tem } from '../app.js';
+import { imprimirHtml } from '../util.js';
 import { h, num, moeda, data, chip, modal, chamar, ler, cadastros, opcoes, toast, hojeISO, pedirTexto, confirmar, distintos, filtroSel, contem, DESTINOS, PROXIMOS } from '../util.js';
 
-let aba = 'aberto';
+let aba = 'aberto', modoRua = 'modelo';
 let fFac = '', fAtraso = '', busca = '', fProd = '';
 const abertosFac = new Set(); // lotes abertos (lote|romaneio)
 
@@ -10,7 +11,7 @@ export async function render(el) {
   const cad = await cadastros(db);
   // em aberto: carrega tudo, em páginas de 1000 (o Supabase devolve no máximo 1000 por vez)
   let bruta = [];
-  if (aba === 'aberto') {
+  if (aba === 'aberto' || aba === 'rua') {
     for (let de = 0; ; de += 1000) {
       const pg = await ler(db.from('v_envios').select('*').eq('interna', false).is('data_retorno', null).order('previsao').order('id').range(de, de + 999));
       bruta = bruta.concat(pg); if (pg.length < 1000) break;
@@ -25,6 +26,7 @@ export async function render(el) {
     <div class="abas">
       <button data-a="aberto" class="${aba === 'aberto' ? 'ativo' : ''}">Em aberto</button>
       <button data-a="retornados" class="${aba === 'retornados' ? 'ativo' : ''}">Retornados</button>
+      <button data-a="rua" class="${aba === 'rua' ? 'ativo' : ''}">Peças na rua</button>
     </div>
     <div class="filtros">
       ${aba !== 'interna' ? `<label class="campo">Facção<select id="ff">${opcoes(cad.faccoes.filter(f => !f.interna), fFac, 'nome', 'id', 'Todas')}</select></label>` : ''}
@@ -39,6 +41,8 @@ export async function render(el) {
   el.querySelector('#fa').onchange = (e) => { fAtraso = e.target.value; render(el); };
   el.querySelector('#fp').onchange = (e) => { fProd = e.target.value; render(el); };
   el.querySelector('#fb').onchange = (e) => { busca = e.target.value; render(el); };
+
+  if (aba === 'rua') return pecasNaRua(el, filtrada.filter(e => e.saldo > 0));
 
   // facção → lotes (uma linha por lote) → variações (abre o lote)
   const loteDe = (e) => String(e.lote || '').replace(/\.\d+$/, '') || '(sem número)';
@@ -228,4 +232,40 @@ function retornoLote(es, depois) {
       for (const l of regs) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, p_proximo: prox, p_data: dt, p_obs: obs, p_excedente: !!l.exc })) ok++; else break; }
       toast(`Retorno registrado em ${ok} de ${regs.length} variação(ões).`, ok === regs.length ? 'ok' : 'erro'); depois();
     } }] });
+}
+
+// ---------------- Peças na rua: o que está nas facções, por modelo ou por facção ----------------
+function pecasNaRua(el, lista) {
+  const tamsDe = (es) => [...new Map(es.map(e => [e.tamanho, e.tamanho_ordem ?? 0])).entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const loteDe = (e) => String(e.lote || '').replace(/\.\d+$/, '');
+  const agrupa = (es, f) => { const m = new Map(); es.forEach(e => { const k = f(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return m; };
+  const soma = (es) => es.reduce((a, e) => a + e.saldo, 0);
+  const ord = (m) => [...m.entries()].sort((a, b) => soma(b[1]) - soma(a[1]));
+  // grade cor × tamanho do que está pendente
+  const grade = (es) => {
+    const tams = tamsDe(es), cores = [...new Set(es.map(e => e.cor))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+    const q = (c, t) => es.filter(e => e.cor === c && e.tamanho === t).reduce((a, e) => a + e.saldo, 0);
+    return `<table class="grade-rua"><thead><tr><th>Cor</th>${tams.map(t => `<th class="n">${h(t)}</th>`).join('')}<th class="n">Total</th></tr></thead>
+      <tbody>${cores.map(c => `<tr><td>${h(c)}</td>${tams.map(t => `<td class="n">${q(c, t) ? num(q(c, t)) : '<span class="muted">–</span>'}</td>`).join('')}<td class="n forte">${num(tams.reduce((a, t) => a + q(c, t), 0))}</td></tr>`).join('')}
+      <tr class="grupo"><td>Total</td>${tams.map(t => `<td class="n">${num(cores.reduce((a, c) => a + q(c, t), 0))}</td>`).join('')}<td class="n forte">${num(soma(es))}</td></tr></tbody></table>`;
+  };
+  const sub = (es) => { const ls = [...new Set(es.map(loteDe))]; const at = es.some(e => /atras/i.test(e.atraso || ''));
+    return `<span class="muted peq">lote(s) ${h(ls.join(', '))}${at ? ' · <b style="color:#b91c1c">com atraso</b>' : ''}</span>`; };
+  const corpo = (imp) => {
+    const nivel1 = agrupa(lista, e => modoRua === 'modelo' ? e.produto : e.faccao);
+    return ord(nivel1).map(([n1, es1]) => {
+      const nivel2 = agrupa(es1, e => modoRua === 'modelo' ? e.faccao : e.produto);
+      return `<section class="rua-bloco"><h2>${h(n1)} <span class="muted peq">${num(soma(es1))} peças · ${nivel2.size} ${modoRua === 'modelo' ? 'facção(ões)' : 'modelo(s)'}</span></h2>
+        <div class="rua-itens">${ord(nivel2).map(([n2, es2]) => `<div class="rua-item"><h3>${h(n2)} <b>${num(soma(es2))}</b></h3>${sub(es2)}${grade(es2)}</div>`).join('')}</div></section>`;
+    }).join('') || '<div class="vazio">Nada na rua com esses filtros.</div>';
+  };
+  const resumo = `<p class="peq"><b>${num(soma(lista))}</b> peças na rua · ${new Set(lista.map(e => e.faccao)).size} facção(ões) · ${new Set(lista.map(e => e.produto)).size} modelo(s) · ${new Set(lista.map(loteDe)).size} lote(s)</p>`;
+  el.querySelector('#lista').innerHTML = `
+    <div class="acoes" style="margin:6px 0 10px"><div class="abas" style="margin:0">
+      <button data-modo="modelo" class="${modoRua === 'modelo' ? 'ativo' : ''}">Por modelo</button>
+      <button data-modo="faccao" class="${modoRua === 'faccao' ? 'ativo' : ''}">Por facção</button></div>
+      <button class="btn" id="imp-rua">🖨 Imprimir</button></div>${resumo}${corpo(false)}`;
+  el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modoRua = b.dataset.modo; pecasNaRua(el, lista); });
+  el.querySelector('#imp-rua').onclick = () => imprimirHtml(`<div class="rel-rua"><div style="display:flex;justify-content:space-between;align-items:center">
+    <h1 style="margin:0;font-size:15px">Peças na rua — ${modoRua === 'modelo' ? 'por modelo' : 'por facção'} — ${data(hojeISO())}</h1><img src="img/logo-gms-pb.png" style="height:26px"></div>${resumo}${corpo(true)}</div>`);
 }

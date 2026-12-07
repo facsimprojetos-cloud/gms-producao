@@ -1,8 +1,10 @@
 import { db, tem } from '../app.js';
+import { imprimirHtml, hojeISO } from '../util.js';
 import { h, num, data, dataHora, chip, ler, distintos, filtroSel, contem, chamar, toast, formModal, cadastros, confirmar } from '../util.js';
 
 // Estoque por SKU e vendas do Upseller (antigo web app "GMS | Estoque e Upseller" do Apps Script).
 let aba = 'saldo', busca = '', fCanal = '', zerados = false;
+let cmp = null, soFalta = true; // comparação de pedidos em aberto: { arq, res }
 let arq = null; // arquivo lido: { nome, hash, cab, linhas, mapa, previa }
 
 const CAMPOS = [
@@ -73,6 +75,7 @@ export async function render(el) {
     <div class="cab"><div><h1>SKU / Upseller</h1><p>Saldo por SKU, movimentos e vendas do Upseller pendentes de cadastro.</p></div></div>
     <div class="abas">
       <button data-a="saldo" class="${aba === 'saldo' ? 'ativo' : ''}">Saldo por SKU</button>
+      <button data-a="abertos" class="${aba === 'abertos' ? 'ativo' : ''}">Pedidos em aberto × estoque</button>
       ${tem('estoque') ? `<button data-a="importar" class="${aba === 'importar' ? 'ativo' : ''}">Importar Upseller</button>
       <button data-a="entrada" class="${aba === 'entrada' ? 'ativo' : ''}">Entrada / Inventário</button>` : ''}
       <button data-a="mov" class="${aba === 'mov' ? 'ativo' : ''}">Movimentos</button>
@@ -84,6 +87,7 @@ export async function render(el) {
   const filtroBusca = `<label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="SKU, produto, pedido…"></label>`;
   const ligarBusca = () => { alvo.querySelector('#fb').onchange = (e) => { busca = e.target.value; render(el); }; };
 
+  if (aba === 'abertos') return telaAbertos(el, alvo);
   if (aba === 'importar') return telaImportar(el, alvo);
   if (aba === 'entrada') return telaEntrada(el, alvo);
   if (aba === 'mov') {
@@ -223,4 +227,80 @@ async function telaEntrada(el, alvo) {
     const r = await chamar(db, 'sku_inventario_registrar', { p_sku: a.sku, p_contagem: q, p_obs: v('#i-obs') || null, p_saldo_conferido: a.saldo_sistema });
     if (r) { toast('Ajuste de inventário registrado.', 'ok'); render(el); }
   };
+}
+
+// ---------------- Pedidos em aberto × estoque (não grava nada, não baixa estoque) ----------------
+async function telaAbertos(el, alvo) {
+  if (!cmp) {
+    alvo.innerHTML = `<div class="card"><p>Exporte do Upseller os <b>pedidos em aberto</b> (os que ainda vão ser enviados) e envie o arquivo aqui. O sistema soma o que os pedidos pedem por SKU (kits viram as peças de cada cor), compara com o estoque e mostra o que falta para mandar para a produção.</p>
+      <p class="peq muted">Isto só compara: não grava venda e não baixa estoque. A baixa continua sendo feita em "Importar Upseller".</p>
+      <label class="campo">Arquivo (.xlsx ou .csv)<input type="file" id="arqab" accept=".xlsx,.xls,.csv"></label></div>`;
+    alvo.querySelector('#arqab').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { cmp = { arq: await lerArquivo(f), res: null }; render(el); } catch (err) { toast(err.message, 'erro'); }
+    };
+    return;
+  }
+  const a = cmp.arq;
+  const opc = (k, obrig) => `<option value="-1">${obrig ? 'Selecione…' : 'Não informado'}</option>` + a.cab.map((c, i) => `<option value="${i}" ${a.mapa[k] === i ? 'selected' : ''}>${h(c || `Coluna ${i + 1}`)}</option>`).join('');
+  const r = cmp.res;
+  const itens = r ? r.itens : [];
+  const vis = itens.filter(i => !soFalta || i.falta > 0).filter(i => contem(i, ['sku', 'produto', 'cor', 'tamanho', 'codigo'], busca));
+  const tot = (k, l = itens) => l.reduce((s, i) => s + (Number(i[k]) || 0), 0);
+  alvo.innerHTML = `<div class="card"><p><b>${h(a.nome)}</b> · ${num(a.rows.length)} linhas <button class="peq" id="trocar">Trocar arquivo</button></p>
+    <div class="grade g3">
+      <label class="campo">SKU *<select data-m="sku">${opc('sku', true)}</select></label>
+      <label class="campo">Quantidade *<select data-m="qtd">${opc('qtd', true)}</select></label>
+      <label class="campo">Pedido<select data-m="pedido">${opc('pedido', false)}</select></label></div>
+    <div class="acoes"><button class="pri" id="comparar">Comparar com o estoque</button></div></div>
+    ${r ? `<div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline">
+      <div><span class="muted peq">Peças nos pedidos</span><div class="forte" style="font-size:1.2rem">${num(tot('necessario'))}</div></div>
+      <div><span class="muted peq">Atende com o estoque</span><div class="forte" style="font-size:1.2rem">${num(tot('necessario') - tot('falta'))}</div></div>
+      <div><span class="muted peq">Faltam</span><div class="forte" style="font-size:1.2rem;color:#b91c1c">${num(tot('falta'))}</div></div>
+      <div><span class="muted peq">SKUs com falta</span><div class="forte" style="font-size:1.2rem">${num(itens.filter(i => i.falta > 0).length)} de ${num(itens.length)}</div></div>
+      ${r.problemas.length ? `<div><span class="muted peq">Linhas com problema</span><div class="forte" style="font-size:1.2rem">${num(r.problemas.length)}</div></div>` : ''}</div>
+    <div class="filtros"><label class="campo"><span><input type="checkbox" id="sofalta" ${soFalta ? 'checked' : ''}> Só o que falta</span></label>
+      <label class="campo">Buscar<input id="bab" value="${h(busca)}" placeholder="SKU, modelo, cor…"></label>
+      <div class="acoes" style="align-self:end"><button class="btn" id="impprod" ${tot('falta') ? '' : 'disabled'}>🖨 Relatório para produção</button></div></div>
+    <div class="tabela-wrap"><table><thead><tr><th>SKU</th><th>Modelo</th><th>Cor</th><th>Tam.</th><th class="n">Pedidos</th><th class="n">Precisa</th><th class="n">Estoque</th><th class="n">Falta</th><th class="n">Na facção</th></tr></thead>
+      <tbody>${vis.map(i => `<tr><td class="peq">${h(i.sku)}</td><td>${h([i.codigo, i.produto].filter(Boolean).join(' | '))}</td><td>${h(i.cor || '')}</td><td>${h(i.tamanho || '')}</td>
+        <td class="n">${num(i.pedidos)}</td><td class="n">${num(i.necessario)}</td><td class="n">${num(i.estoque)}</td>
+        <td class="n forte">${i.falta ? chip(num(i.falta), 'erro') : chip('ok', 'ok')}</td><td class="n">${i.em_faccao ? num(i.em_faccao) : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="vazio">Nada a mostrar.</td></tr>'}</tbody></table></div>
+    <p class="peq muted">"Na facção" = peças desse modelo/cor/tamanho que estão nas facções agora (podem cobrir a falta quando voltarem).</p>
+    ${r.problemas.length ? `<h3 style="margin-top:14px">Linhas que não entraram na conta</h3><div class="tabela-wrap"><table><thead><tr><th class="n">Linha</th><th>Pedido</th><th>SKU</th><th class="n">Qtd</th><th>Motivo</th></tr></thead><tbody>
+      ${r.problemas.map(m => `<tr><td class="n">${h(m.linha)}</td><td>${h(m.pedido || '')}</td><td>${h(m.sku)}</td><td class="n">${num(m.qtd)}</td><td class="peq">${h(m.motivo)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="peq muted">Cadastre esses SKUs (aba Pendências / cadastro de SKU) e compare de novo.</p>` : ''}` : ''}`;
+  alvo.querySelector('#trocar').onclick = () => { cmp = null; render(el); };
+  alvo.querySelectorAll('[data-m]').forEach(sel => sel.onchange = () => { a.mapa[sel.dataset.m] = Number(sel.value); cmp.res = null; render(el); });
+  alvo.querySelector('#comparar').onclick = async () => {
+    if (a.mapa.sku < 0 || a.mapa.qtd < 0) return toast('Escolha as colunas de SKU e quantidade.', 'erro');
+    const pega = (row, k) => a.mapa[k] >= 0 ? celula(row[a.mapa[k]]) : null;
+    const linhas = a.rows.map((row, i) => ({ linha: i + 2, pedido: pega(row, 'pedido'), sku: pega(row, 'sku'), qtd: pega(row, 'qtd') })).filter(l => l.sku);
+    const res = await chamar(db, 'upseller_comparar', { p_linhas: linhas });
+    if (res) { cmp.res = res; render(el); }
+  };
+  alvo.querySelector('#sofalta')?.addEventListener('change', (e) => { soFalta = e.target.checked; render(el); });
+  alvo.querySelector('#bab')?.addEventListener('change', (e) => { busca = e.target.value; render(el); });
+  alvo.querySelector('#impprod')?.addEventListener('click', () => imprimirProducao(itens.filter(i => i.falta > 0), a.nome));
+}
+
+// relatório para a produção: o que falta, por modelo, em grade cor × tamanho
+function imprimirProducao(falta, arquivo) {
+  const ordT = new Map(falta.map(i => [i.tamanho, i.tam_ordem ?? 99]));
+  const mods = new Map();
+  falta.forEach(i => { const k = [i.codigo, i.produto].filter(Boolean).join(' | ') || i.sku; if (!mods.has(k)) mods.set(k, []); mods.get(k).push(i); });
+  const blocos = [...mods.entries()].sort((x, y) => x[0].localeCompare(y[0], 'pt-BR', { numeric: true })).map(([m, is]) => {
+    const tams = [...new Set(is.map(i => i.tamanho || '—'))].sort((x, y) => (ordT.get(x) ?? 99) - (ordT.get(y) ?? 99));
+    const cores = [...new Set(is.map(i => i.cor || '—'))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
+    const q = (c, t, k = 'falta') => is.filter(i => (i.cor || '—') === c && (i.tamanho || '—') === t).reduce((s, i) => s + (Number(i[k]) || 0), 0);
+    const totM = is.reduce((s, i) => s + i.falta, 0), fac = is.reduce((s, i) => s + (i.em_faccao || 0), 0);
+    return `<div class="rp-bloco"><h2>${h(m)} <span>${num(totM)} peças${fac ? ` · ${num(fac)} na facção` : ''}</span></h2>
+      <table><thead><tr><th>Cor</th>${tams.map(t => `<th class="n">${h(t)}</th>`).join('')}<th class="n">Total</th></tr></thead>
+      <tbody>${cores.map(c => `<tr><td>${h(c)}</td>${tams.map(t => { const v = q(c, t), f = q(c, t, 'em_faccao'); return `<td class="n">${v ? `<b>${num(v)}</b>${f ? `<small> (${num(f)} fac.)</small>` : ''}` : '–'}</td>`; }).join('')}
+        <td class="n"><b>${num(tams.reduce((s, t) => s + q(c, t), 0))}</b></td></tr>`).join('')}</tbody></table></div>`;
+  }).join('');
+  imprimirHtml(`<div class="rel-prod"><div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:4px">
+    <div><h1 style="margin:0;font-size:15px">Para produzir — pedidos sem estoque</h1><div style="font-size:9px">${data(hojeISO())} · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · arquivo ${h(arquivo)} · ${num(falta.reduce((s, i) => s + i.falta, 0))} peças</div></div>
+    <img src="img/logo-gms-pb.png" style="height:26px"></div>${blocos}
+    <p style="font-size:8.5px;margin-top:8px">Falta = peças dos pedidos em aberto − estoque atual. (fac.) = quantas dessa cor/tamanho estão nas facções agora.</p></div>`);
 }

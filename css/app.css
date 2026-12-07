@@ -307,3 +307,28 @@ table.ret-lote tr.rl-qtd td, table.ret-lote tr.rl-qtd th { border-top: 2px solid
 .fx-folha .fx-obs{margin-top:1.5mm;padding:.8mm 2.5mm;font-size:7.5pt}
 .fx-folha .fx-assin{margin-top:6mm}
 .fx-corte{line-height:3mm}
+/* peças na rua */
+.rua-bloco{margin-top:14px}
+.rua-itens{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+.rua-item{background:#fff;border:1px solid var(--borda,#e3e6e4);border-radius:10px;padding:8px 10px}
+.rua-item h3{margin:0;font-size:.95rem;display:flex;justify-content:space-between;gap:8px}
+table.grade-rua{width:100%;margin-top:6px;font-size:.85rem;border-collapse:collapse}
+table.grade-rua th,table.grade-rua td{padding:3px 6px;border-bottom:1px solid #eef0ef}
+table.grade-rua th{background:#f6f7f6;font-size:.75rem}
+@page relrua{size:A4;margin:10mm}
+#impressao .rel-rua{page:relrua;font-size:10px;font-family:Arial,sans-serif}
+#impressao .rel-rua h2{font-size:12px;margin:10px 0 4px;border-bottom:1.5px solid #000;break-after:avoid}
+#impressao .rel-rua .rua-itens{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#impressao .rel-rua .rua-item{border:1px solid #999;border-radius:4px;padding:4px 6px;break-inside:avoid}
+#impressao .rel-rua .rua-item h3{font-size:11px}
+#impressao .rel-rua table.grade-rua{font-size:9.5px}
+#impressao .rel-rua table.grade-rua th,#impressao .rel-rua table.grade-rua td{padding:1px 4px;border-bottom:1px solid #ccc}
+#impressao .rel-rua .n{text-align:right}
+@page relprod{size:A4;margin:10mm}
+#impressao .rel-prod{page:relprod;font-family:Arial,sans-serif;font-size:10px}
+#impressao .rel-prod .rp-bloco{break-inside:avoid;margin-top:8px}
+#impressao .rel-prod h2{font-size:12px;margin:0 0 3px}#impressao .rel-prod h2 span{font-weight:400;font-size:10px}
+#impressao .rel-prod table{border-collapse:collapse;width:auto;min-width:60%}
+#impressao .rel-prod th,#impressao .rel-prod td{border:1px solid #999;padding:2px 6px}
+#impressao .rel-prod th{background:#eee}#impressao .rel-prod .n{text-align:right}
+#impressao .rel-prod small{font-size:8px;color:#444}
