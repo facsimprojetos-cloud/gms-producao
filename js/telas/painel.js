@@ -91,11 +91,13 @@ async function carregar(el) {
   }
   if (aba === 'interna') {
     const p = r.interna;
-    alvo.innerHTML = `<div class="grade g4">${kpi('Peças produzidas (todas as operações)', num(p.total))}${kpi('Saíram da travete', num(p.travete), '', 'peças lançadas na travete (cada parte do conjunto conta)')}
+    alvo.innerHTML = `<div class="grade g4">${kpi('Produção finalizada', num(p.total), '', 'peças que saíram da travete')}${kpi('Conjuntos', num(p.conjuntos), '', 'contados pelo menor lançado entre as partes')}
         ${kpi('Média por dia', num(p.dias ? Math.round(p.total / p.dias) : 0), '', `${p.dias} dia(s)`)}${kpi('Eficiência média', pct(p.eficiencia), p.eficiencia >= 1 ? 'ok' : p.eficiencia >= .8 ? 'alerta' : 'erro', 'mesma conta do relatório mensal')}</div>
-      <div class="card" style="margin-top:14px"><h2>Produção por dia</h2><p class="peq muted" style="margin-top:-4px"><span class="pg-leg" style="background:#c9a23a"></span>todas as operações (barra inteira) <span class="pg-leg" style="background:#7c6a3a;margin-left:12px"></span>parte que foi lançada na travete</p>${barrasDia(p.por_dia, 'q', 't')}</div>
-      <div class="card" style="margin-top:14px"><h2>Por operação</h2>${ranking(p.por_processo, 'p', 'q', 15)}</div>`;
+      <p class="muted peq" style="margin-top:8px">Mesma conta do Relatório de produção do dia: só conta o que saiu da travete; nos conjuntos vale o menor número entre as partes (ex.: 20 sutiãs e 50 calcinhas = 20 conjuntos).</p>
+      <div class="card" style="margin-top:8px"><h2>Produção finalizada por dia</h2>${barrasDia(p.por_dia)}</div>
+      <div class="card" style="margin-top:14px"><h2>Produção finalizada por modelo</h2>${ranking(p.por_modelo, 'm', 'q', 20)}</div>`;
   }
+
 }
 
 async function agora(alvo) {
