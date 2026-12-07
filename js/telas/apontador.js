@@ -346,7 +346,7 @@ async function indicador(alvo, el) {
   const linhasTab = (linhas || []).filter(r => !fOper || r.operador === fOper);
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}</div>
-    <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador — mesma conta da aba INDICADOR da planilha.</p>
+    <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador. Falta integral = 0%. Hora extra (depois das 17h30 de seg a qui, depois das 13h na sexta, e fim de semana) não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f}</th>`).join('')}<th class="n">Média</th></tr></thead>
     <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' ' + chip('falta', 'erro') : ''}</td>
       ${faixas.map(f => { const v = r.faixas ? r.faixas[f] : null; return `<td class="n">${v != null ? `<span class="chip ${cor(v)}">${num(v * 100, 0)}%</span>` : ''}</td>`; }).join('')}
@@ -366,18 +366,19 @@ async function mensal(alvo, el) {
   (linhas || []).forEach(l => {
     if (!ops.has(l.operador)) ops.set(l.operador, { operador: l.operador, codigo: l.codigo, dias: 0, faltas: 0, sem: [], com: [], real: 0 });
     const o = ops.get(l.operador); o.real += Number(l.realizado || 0);
-    if (l.falta) o.faltas++; else if (l.media_t != null) o.dias++;
-    if (l.media_t != null) { o.com.push(Number(l.media_t)); if (!l.falta) o.sem.push(Number(l.media_t)); }
+    if (l.media_t == null) return; // sábado/domingo
+    if (l.falta) o.faltas++; else o.dias++;
+    o.com.push(Number(l.media_t)); if (!l.falta) o.sem.push(Number(l.media_t));
   });
   const med = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-  const lista = [...ops.values()].map(o => ({ ...o, mSem: med(o.sem), mCom: med(o.com) })).sort((a, b) => (b.mSem ?? -1) - (a.mSem ?? -1));
+  const lista = [...ops.values()].map(o => ({ ...o, mSem: med(o.sem), mCom: med(o.com) })).sort((a, b) => (b.mCom ?? -1) - (a.mCom ?? -1));
   const c = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro');
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label></div>
-    <p class="muted peq">Mesma conta do RELATÓRIO MENSAL da planilha. Média do dia = soma das faixas ÷ 9,5 h (segunda a quinta) ou ÷ 6 h (sexta).</p>
-    <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média sem falta</th><th class="n">Média com falta</th><th class="n">Qtd realizada</th></tr></thead>
+    <p class="muted peq">Média do dia = soma das faixas ÷ 9,5 h (segunda a quinta) ou ÷ 6 h (sexta). <b>Falta integral conta 0%</b> na média do mês. Hora extra (depois das 17h30 de seg a qui, depois das 13h na sexta, e fim de semana) não entra.</p>
+    <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média só dos dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
     <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
-      <td class="n forte">${c(o.mSem)}</td><td class="n">${c(o.mCom)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
+      <td class="n forte">${c(o.mCom)}</td><td class="n">${c(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
       || '<tr><td colspan="7" class="vazio">Sem lançamentos no mês.</td></tr>'}</tbody></table></div>`;
   alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
 }

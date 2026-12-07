@@ -164,7 +164,9 @@ async function eficienciaOperadores(alvo) {
   (per || []).forEach(l => {
     if (!ops.has(l.operador_id)) ops.set(l.operador_id, { id: l.operador_id, operador: l.operador, codigo: l.codigo, dias: 0, faltas: 0, vals: [], real: 0 });
     const o = ops.get(l.operador_id); o.real += Number(l.realizado || 0);
-    if (l.falta) o.faltas++; else if (l.media_t != null) { o.dias++; o.vals.push(Number(l.media_t)); }
+    if (l.media_t == null) return; // fim de semana
+    if (l.falta) o.faltas++; else o.dias++;
+    o.vals.push(Number(l.media_t)); // falta integral entra como 0%
   });
   const ls = [...ops.values()].map(o => ({ ...o, media: o.vals.length ? o.vals.reduce((a, b) => a + b, 0) / o.vals.length : null }))
     .filter(o => o.media != null || o.faltas).sort((a, b) => (b.media ?? -1) - (a.media ?? -1));
@@ -174,7 +176,7 @@ async function eficienciaOperadores(alvo) {
         <span class="pg-nome">${rot(o)}</span>
         <div class="pg-trilho" style="position:relative"><div class="pg-fill ef-${corEf(o.media)}" style="width:${(o.media || 0) / max * 100}%"></div><span class="ef-meta" style="left:${100 / max}%"></span></div>
         <b>${pct(o.media)}</b><span class="peq muted pg-ext">${o.dias} dia(s)${o.faltas ? ` · <span style="color:#b91c1c">${o.faltas} falta(s)</span>` : ''}</span></div>`).join('')}</div>
-      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), média dos dias sem falta — mesma conta do relatório mensal e da TV.</p>`
+      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex), falta integral conta 0%; hora extra (depois das 17h30 seg–qui, depois das 13h na sexta, fim de semana) não entra — mesma conta da TV.</p>`
       : '<div class="vazio">Sem apontamentos no período.</div>'}`;
   alvo.querySelectorAll('[data-op]').forEach(x => x.onclick = () => lancamentosOperador(x.dataset.op, x.dataset.nome, x.dataset.de, x.dataset.ate));
 }
