@@ -36,7 +36,7 @@ function form(u, pend, depois) {
       <label class="campo">Nome<input name="nome" value="${h(u?.nome || '')}" required></label>
       <div><b>Perfis</b>${PERFIS.map(([k, r]) => `<label style="display:block;margin:6px 0"><input type="checkbox" name="perfil" value="${k}" ${perfis.includes(k) ? 'checked' : ''}> ${r}</label>`).join('')}</div>
       ${u ? `<label><input type="checkbox" name="ativo" ${u.ativo ? 'checked' : ''}> Acesso ativo</label>
-        ${/@gms\.app$/i.test(u.email || '') ? `<label class="campo">Nova senha <span class="muted peq">(deixe em branco para manter)</span><input name="senha" type="text" autocomplete="new-password" minlength="6"></label>` : ''}` : ''}
+        ${/@gms\.app$/i.test(u.email || '') ? `<label class="campo">Nova senha provisória <span class="muted peq">(em branco mantém; a pessoa troca no próximo acesso)</span><input name="senha" type="text" autocomplete="new-password" minlength="6"></label>` : ''}` : ''}
     </form>`,
     botoes: [{ texto: 'Cancelar' }, {
       texto: 'Salvar', classe: 'pri', acao: async (m) => {
@@ -57,9 +57,9 @@ function novo(depois) {
     corpo: `<form id="fn" class="grade">
       <label class="campo">Nome<input name="nome" required></label>
       <label class="campo">Usuário ou e-mail<input name="login" required autocomplete="off" placeholder="ex.: maria (entra só com 'maria') ou maria@email.com"></label>
-      <label class="campo">Senha (mínimo 6)<input name="senha" type="text" autocomplete="new-password" minlength="6" required></label>
+      <label class="campo">Senha provisória (mínimo 6)<input name="senha" type="text" autocomplete="new-password" minlength="6" required></label>
       <div><b>Perfis</b>${PERFIS.map(([k, r]) => `<label style="display:block;margin:6px 0"><input type="checkbox" name="perfil" value="${k}"> ${r}</label>`).join('')}</div>
-      <p class="muted peq">Usuário sem @ entra na tela de login digitando só o nome de usuário. Passe o usuário e a senha para a pessoa; você pode trocar a senha depois em Editar.</p>
+      <p class="muted peq">Usuário sem @ entra na tela de login digitando só o nome de usuário. Passe o usuário e esta senha provisória para a pessoa: no primeiro acesso o app pede para ela criar a própria senha.</p>
     </form>`,
     botoes: [{ texto: 'Cancelar' }, {
       texto: 'Criar usuário', classe: 'pri', acao: async (m) => {

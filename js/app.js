@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, SCHEMA, EMPRESA } from './config.js';
 // Versão publicada: muda a cada atualização para o navegador não usar telas antigas do cache
-const VERSAO = '202612141155'; // atualizar a cada publicação
+const VERSAO = '202612141205'; // atualizar a cada publicação
 import { h, toast } from './util.js';
 import { ativarBusca } from './busca.js';
 
@@ -202,11 +202,38 @@ async function iniciarSessao() {
     if (!status.usuario) await db.rpc('pedir_acesso'); // entra na lista de contas pendentes só da GMS
     return telaSemAcesso(status, session.user.email);
   }
+  if (status.usuario.trocar_senha) return telaTrocarSenha(status.usuario.nome);
   ctx.usuario = session.user; ctx.email = session.user.email;
   ctx.nome = status.usuario.nome; ctx.perfis = status.usuario.perfis || [];
   montarLayout();
   window.addEventListener('hashchange', navegar);
   navegar();
+}
+
+// primeiro acesso (ou senha redefinida pelo administrador): a pessoa cria a própria senha antes de entrar
+function telaTrocarSenha(nome) {
+  document.getElementById('app').innerHTML = `<div class="login"><div class="card">
+    <img src="img/logo-gms.png" alt="GMS" style="height:56px;display:block;margin:0 auto 10px">
+    <h2 style="margin:0 0 4px">Olá, ${h(nome || '')}</h2><p class="muted">É o seu primeiro acesso. Crie uma senha só sua para continuar.</p>
+    <form id="ftroca" class="grade" style="margin-top:10px">
+      <label class="campo">Nova senha (mínimo 6)<input type="password" name="s1" minlength="6" required autocomplete="new-password"></label>
+      <label class="campo">Repita a nova senha<input type="password" name="s2" minlength="6" required autocomplete="new-password"></label>
+      <div class="erro-box" id="terro" hidden></div>
+      <button class="btn pri" type="submit">Salvar senha e entrar</button>
+      <button class="btn" type="button" id="tsair">Sair</button>
+    </form></div></div>`;
+  const f = document.getElementById('ftroca'), erro = (m) => { const e = document.getElementById('terro'); e.textContent = m; e.hidden = !m; };
+  document.getElementById('tsair').onclick = async () => { await db.auth.signOut(); location.reload(); };
+  f.onsubmit = async (ev) => {
+    ev.preventDefault(); erro('');
+    if (f.s1.value !== f.s2.value) return erro('As duas senhas não são iguais.');
+    if (f.s1.value.length < 6) return erro('A senha precisa ter pelo menos 6 caracteres.');
+    const b = f.querySelector('button[type=submit]'); b.disabled = true;
+    const { error } = await db.auth.updateUser({ password: f.s1.value });
+    if (error) { b.disabled = false; return erro(/same|different/i.test(error.message) ? 'Escolha uma senha diferente da que você recebeu.' : error.message); }
+    await db.rpc('senha_trocada');
+    location.reload();
+  };
 }
 
 db.auth.onAuthStateChange((evento) => {
