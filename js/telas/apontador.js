@@ -382,13 +382,18 @@ async function mensal(alvo, el) {
   const c = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro');
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>
-      <div class="acoes" style="align-self:end"><button class="btn" id="impmes" ${lista.length ? '' : 'disabled'}>🖨 Imprimir relatório mensal</button></div></div>
+      <div class="acoes" style="align-self:end"><button class="btn" id="impmes" ${lista.length ? '' : 'disabled'}>🖨 Imprimir relatório mensal</button></div>
+      <label class="campo">Lançamentos do operador<select id="opimp"><option value="">Escolha o operador…</option>${lista.slice().sort((a, b) => a.operador.localeCompare(b.operador, 'pt-BR')).map(o => `<option value="${h(o.operador)}">${h((o.codigo ? o.codigo + ' — ' : '') + o.operador)}</option>`).join('')}</select></label>
+      <div class="acoes" style="align-self:end"><button class="btn" id="impop" disabled>🖨 Imprimir lançamentos</button></div></div>
     <p class="muted peq">Média do dia = soma das faixas ÷ 9,5 h (segunda a quinta) ou ÷ 6 h (sexta). <b>Falta integral conta 0%</b> na média do mês. Produção fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, e fim de semana) não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média só dos dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
     <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
       <td class="n forte">${c(o.mCom)}</td><td class="n">${c(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
       || '<tr><td colspan="7" class="vazio">Sem lançamentos no mês.</td></tr>'}</tbody></table></div>`;
   alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
+  const selOp = alvo.querySelector('#opimp'), btOp = alvo.querySelector('#impop');
+  selOp.onchange = () => { btOp.disabled = !selOp.value; };
+  btOp.onclick = () => imprimirOperadorMes(selOp.value, ini, ate.toLocaleDateString('en-CA'), (linhas || []).filter(l => l.operador === selOp.value), lista.find(o => o.operador === selOp.value));
   alvo.querySelector('#impmes').onclick = () => {
     const nomeMes = new Date(mes + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
     const pc = (v) => v == null ? '—' : num(v * 100, 1) + '%';
@@ -507,4 +512,29 @@ async function edicaoDia(alvo, el) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '2020-01-01') return; tmr = setTimeout(() => { edDia = v; carregar(); }, 700); });
   alvo.querySelector('#ed-op').onchange = (e) => { edOper = e.target.value; alvo.querySelector('#ed-add').disabled = !edOper; carregar(); };
   carregar();
+}
+
+// Relatório mensal de um operador: todos os lançamentos do mês, dia a dia, com a média de cada dia
+async function imprimirOperadorMes(nome, ini, fim, dias, resumo) {
+  const opId = dias[0]?.operador_id;
+  if (!opId) return toast('Operador sem lançamentos no mês.', 'erro');
+  const ls = await ler(db.from('v_apontamentos_hora').select('*').eq('operador_id', opId).gte('data', ini).lte('data', fim).order('data').order('inicio').limit(3000));
+  const nomeMes = new Date(ini + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  const pc = (v) => v == null ? '—' : num(v * 100, 1) + '%';
+  const fora = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), i = (a.inicio || '').slice(0, 5); return dw === 0 || dw === 6 || (i && (dw === 5 ? i >= '13:00' : i >= '17:30')); };
+  const porDia = new Map(); ls.forEach(a => { if (!porDia.has(a.data)) porDia.set(a.data, []); porDia.get(a.data).push(a); });
+  const info = new Map(dias.map(d => [d.data, d]));
+  const todasDatas = [...new Set([...porDia.keys(), ...dias.map(d => d.data)])].sort();
+  previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Lançamentos do mês — ${h(nome)}${resumo?.codigo ? ` (cód. ${h(resumo.codigo)})` : ''}</h1><div>${h(nomeMes)} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
+    <div class="rm-kpis"><div><span>Média do mês (falta = 0%)</span><b>${pc(resumo?.mCom)}</b></div><div><span>Média dos dias trabalhados</span><b>${pc(resumo?.mSem)}</b></div>
+      <div><span>Dias trabalhados / faltas</span><b>${resumo?.dias ?? 0} / ${resumo?.faltas ?? 0}</b></div><div><span>Quantidade realizada</span><b>${num(ls.filter(a => !fora(a)).reduce((s, a) => s + a.realizado, 0))}</b></div></div>
+    ${todasDatas.map(d => { const as = porDia.get(d) || [], i = info.get(d) || {};
+      return `<h3 class="rm-dia">${new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })}
+        <span>${i.falta ? 'FALTA INTEGRAL' : `média do dia ${pc(i.media)} · mensal ${pc(i.media_t)}`}</span></h3>
+      ${as.length ? `<table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th class="n">Min</th><th class="n">Meta</th><th class="n">Efic.</th><th>Obs.</th></tr></thead>
+      <tbody>${as.map(a => `<tr${fora(a) ? ' class="rm-fora"' : ''}><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}${fora(a) ? ' *' : ''}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
+        <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n"><b>${num(a.realizado)}</b></td><td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td>
+        <td class="n">${a.eficiencia != null ? pc(a.eficiencia) : ''}</td><td>${h(a.obs || '')}</td></tr>`).join('')}</tbody></table>` : ''}`; }).join('')}
+    <p class="rm-nota">* Fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, fim de semana): aparece na lista, mas não entra na eficiência nem na quantidade realizada. Falta integral conta 0% na média do mês.</p></div>`,
+    `Lançamentos — ${nome}`);
 }
