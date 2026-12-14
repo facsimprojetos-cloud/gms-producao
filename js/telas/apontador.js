@@ -427,7 +427,7 @@ async function auditoria(alvo, el) {
     dados = dados.concat(pg); if (pg.length < 1000 || dados.length >= 20000) break;
   }
   const lim = (Number(limiteAud) || 130) / 100;
-  const base = dados.filter(a => (!fOper || a.operador === fOper) && a.eficiencia != null && Number(a.nova_meta) > 0);
+  const base = dados.filter(a => (!fOper || a.operador === fOper) && (!fProd || a.produto === fProd) && a.eficiencia != null && Number(a.nova_meta) > 0);
   const altos = base.filter(a => a.eficiencia >= lim).sort((x, y) => y.eficiencia - x.eficiencia);
   // por produto + processo: eficiência ponderada (realizado ÷ nova meta) — se a maioria passa muito de 100%, o tempo da ficha pode estar folgado
   const grupos = new Map();
@@ -442,7 +442,7 @@ async function auditoria(alvo, el) {
   const cor = (v) => v >= lim ? 'erro' : v >= 1 ? 'ok' : 'alerta';
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">De<input type="date" id="fde" value="${fData}"></label><label class="campo">Até<input type="date" id="fate" value="${fAte}"></label>
-      ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}
+      ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}${filtroSel('fpr', 'Produto', distintos(dados, 'produto'), fProd)}
       <label class="campo">Eficiência a partir de (%)<input type="number" id="flim" min="100" step="5" value="${h(limiteAud)}" style="max-width:110px"></label></div>
     <p class="muted peq">Eficiência = realizado ÷ nova meta (meta por hora da ficha × minutos apontados ÷ 60). Eficiência muito alta costuma indicar <b>tempo/meta folgado na ficha</b>, horário de início/fim lançado errado ou quantidade digitada errada.</p>
     <div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:baseline">
@@ -466,6 +466,7 @@ async function auditoria(alvo, el) {
   alvo.querySelector('#fde').addEventListener('input', aoDigitar('de'));
   alvo.querySelector('#fate').addEventListener('input', aoDigitar('ate'));
   alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; auditoria(alvo, el); };
+  alvo.querySelector('#fpr').onchange = (e) => { fProd = e.target.value; auditoria(alvo, el); };
   alvo.querySelector('#flim').onchange = (e) => { limiteAud = Math.max(100, Number(e.target.value) || 130); auditoria(alvo, el); };
   alvo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
     const a = altos.find(x => x.id === b.dataset.ed);
