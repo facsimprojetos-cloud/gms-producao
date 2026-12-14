@@ -374,10 +374,17 @@ async function indicador(alvo, el) {
 }
 
 // ---------------- Mensal por operador ----------------
+// período de fechamento da GMS: do dia 26 de um mês ao dia 25 do seguinte
+const isoD = (d) => d.toLocaleDateString('en-CA');
+function cicloFechamento(desloc = 0) {
+  const h0 = new Date(hojeISO() + 'T12:00:00');
+  let ano = h0.getFullYear(), m = h0.getMonth() + (h0.getDate() > 25 ? 1 : 0) + desloc; // mês em que o ciclo termina
+  return [isoD(new Date(ano, m - 1, 26, 12)), isoD(new Date(ano, m, 25, 12))];
+}
+let [mDe, mAte] = cicloFechamento(0);
 async function mensal(alvo, el) {
-  // RELATÓRIO MENSAL da planilha: média do dia = soma das faixas ÷ 9,5 (seg–qui) ou ÷ 6 (sex); média do mês = média desses dias
-  const [ini, fim] = limitesMes(mes);
-  const ate = new Date(fim + 'T12:00:00'); ate.setDate(ate.getDate() - 1);
+  // RELATÓRIO MENSAL da planilha: média do dia = soma das faixas ÷ 9,5 (seg–qui) ou ÷ 6 (sex); média do período = média desses dias
+  const ini = mDe, ate = new Date((mAte > hojeISO() ? hojeISO() : mAte) + 'T12:00:00');
   const { data: linhas, error } = await db.rpc('indicador_periodo', { p_ini: ini, p_fim: ate.toLocaleDateString('en-CA') });
   if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
   const ops = new Map();
@@ -392,7 +399,8 @@ async function mensal(alvo, el) {
   const lista = [...ops.values()].map(o => ({ ...o, mSem: med(o.sem), mCom: med(o.com) })).sort((a, b) => (b.mCom ?? -1) - (a.mCom ?? -1));
   const c = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro');
   alvo.innerHTML = `
-    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>
+    <div class="filtros"><label class="campo">De<input type="date" id="mde" value="${mDe}"></label><label class="campo">Até<input type="date" id="mate" value="${mAte}"></label>
+      <div class="acoes" style="align-self:end"><button class="btn peq" data-ciclo="0">Fechamento atual</button><button class="btn peq" data-ciclo="-1">Fechamento anterior</button></div>
       <div class="acoes" style="align-self:end"><button class="btn" id="impmes" ${lista.length ? '' : 'disabled'}>🖨 Imprimir relatório mensal</button></div>
       <label class="campo">Lançamentos do operador<select id="opimp"><option value="">Escolha o operador…</option>${lista.slice().sort((a, b) => a.operador.localeCompare(b.operador, 'pt-BR')).map(o => `<option value="${h(o.operador)}">${h((o.codigo ? o.codigo + ' — ' : '') + o.operador)}</option>`).join('')}</select></label>
       <div class="acoes" style="align-self:end"><button class="btn" id="impop" disabled>🖨 Imprimir lançamentos</button></div></div>
@@ -400,18 +408,22 @@ async function mensal(alvo, el) {
     <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média só dos dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
     <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
       <td class="n forte">${c(o.mCom)}</td><td class="n">${c(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
-      || '<tr><td colspan="7" class="vazio">Sem lançamentos no mês.</td></tr>'}</tbody></table></div>`;
-  alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
+      || '<tr><td colspan="7" class="vazio">Sem lançamentos no período.</td></tr>'}</tbody></table></div>`;
+  alvo.querySelectorAll('[data-ciclo]').forEach(b => b.onclick = () => { [mDe, mAte] = cicloFechamento(Number(b.dataset.ciclo)); render(el); });
+  let tmrM;
+  const dataOkM = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2020-01-01';
+  alvo.querySelector('#mde').addEventListener('input', (e) => { clearTimeout(tmrM); if (dataOkM(e.target.value)) tmrM = setTimeout(() => { mDe = e.target.value; render(el); }, 800); });
+  alvo.querySelector('#mate').addEventListener('input', (e) => { clearTimeout(tmrM); if (dataOkM(e.target.value)) tmrM = setTimeout(() => { mAte = e.target.value; render(el); }, 800); });
   const selOp = alvo.querySelector('#opimp'), btOp = alvo.querySelector('#impop');
   selOp.onchange = () => { btOp.disabled = !selOp.value; };
   btOp.onclick = () => imprimirOperadorMes(selOp.value, ini, ate.toLocaleDateString('en-CA'), (linhas || []).filter(l => l.operador === selOp.value), lista.find(o => o.operador === selOp.value));
   alvo.querySelector('#impmes').onclick = () => {
-    const nomeMes = new Date(mes + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const nomeMes = `período de ${data(mDe)} a ${data(mAte)}`;
     const pc = (v) => v == null ? '—' : num(v * 100, 1) + '%';
     const geral = (k) => { const v = lista.map(o => o[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Relatório mensal de produção</h1><div>${h(nomeMes)} · ${lista.length} operador(es) · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
-      <div class="rm-kpis"><div><span>Média do mês (falta = 0%)</span><b>${pc(geral('mCom'))}</b></div><div><span>Média só dos dias trabalhados</span><b>${pc(geral('mSem'))}</b></div>
-        <div><span>Faltas no mês</span><b>${num(lista.reduce((a, o) => a + o.faltas, 0))}</b></div><div><span>Quantidade realizada</span><b>${num(lista.reduce((a, o) => a + o.real, 0))}</b></div></div>
+    previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Relatório de fechamento da produção</h1><div>${h(nomeMes)} · ${lista.length} operador(es) · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
+      <div class="rm-kpis"><div><span>Média do período (falta = 0%)</span><b>${pc(geral('mCom'))}</b></div><div><span>Média só dos dias trabalhados</span><b>${pc(geral('mSem'))}</b></div>
+        <div><span>Faltas no período</span><b>${num(lista.reduce((a, o) => a + o.faltas, 0))}</b></div><div><span>Quantidade realizada</span><b>${num(lista.reduce((a, o) => a + o.real, 0))}</b></div></div>
       <table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
       <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
         <td class="n"><b>${pc(o.mCom)}</b></td><td class="n">${pc(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')}</tbody></table>
@@ -538,16 +550,16 @@ async function edicaoDia(alvo, el) {
 // Relatório mensal de um operador: todos os lançamentos do mês, dia a dia, com a média de cada dia
 async function imprimirOperadorMes(nome, ini, fim, dias, resumo) {
   const opId = dias[0]?.operador_id;
-  if (!opId) return toast('Operador sem lançamentos no mês.', 'erro');
+  if (!opId) return toast('Operador sem lançamentos no período.', 'erro');
   const ls = await ler(db.from('v_apontamentos_hora').select('*').eq('operador_id', opId).gte('data', ini).lte('data', fim).order('data').order('inicio').limit(3000));
-  const nomeMes = new Date(ini + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  const nomeMes = `período de ${data(mDe)} a ${data(mAte)}`;
   const pc = (v) => v == null ? '—' : num(v * 100, 1) + '%';
   const fora = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), i = (a.inicio || '').slice(0, 5); return dw === 0 || dw === 6 || (i && (dw === 5 ? i >= '13:00' : i >= '17:30')); };
   const porDia = new Map(); ls.forEach(a => { if (!porDia.has(a.data)) porDia.set(a.data, []); porDia.get(a.data).push(a); });
   const info = new Map(dias.map(d => [d.data, d]));
   const todasDatas = [...new Set([...porDia.keys(), ...dias.map(d => d.data)])].sort();
-  previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Lançamentos do mês — ${h(nome)}${resumo?.codigo ? ` (cód. ${h(resumo.codigo)})` : ''}</h1><div>${h(nomeMes)} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
-    <div class="rm-kpis"><div><span>Média do mês (falta = 0%)</span><b>${pc(resumo?.mCom)}</b></div><div><span>Média dos dias trabalhados</span><b>${pc(resumo?.mSem)}</b></div>
+  previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Lançamentos do período — ${h(nome)}${resumo?.codigo ? ` (cód. ${h(resumo.codigo)})` : ''}</h1><div>${h(nomeMes)} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
+    <div class="rm-kpis"><div><span>Média do período (falta = 0%)</span><b>${pc(resumo?.mCom)}</b></div><div><span>Média dos dias trabalhados</span><b>${pc(resumo?.mSem)}</b></div>
       <div><span>Dias trabalhados / faltas</span><b>${resumo?.dias ?? 0} / ${resumo?.faltas ?? 0}</b></div><div><span>Quantidade realizada</span><b>${num(ls.filter(a => !fora(a)).reduce((s, a) => s + a.realizado, 0))}</b></div></div>
     ${todasDatas.map(d => { const as = porDia.get(d) || [], i = info.get(d) || {};
       return `<h3 class="rm-dia">${new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })}
