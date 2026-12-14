@@ -283,12 +283,15 @@ async function lancar(alvo, el, edicao = null) {
 }
 
 // lançamentos do dia para o login do apontador (sem meta e eficiência)
+// linha excluída: continua no histórico (sem riscar), com data, quem excluiu e o motivo
+const marcaExcl = (a) => a.excluido ? `<div class="excl-info">${chip('Excluído', 'erro')} ${new Date(a.excluido_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}${a.excluido_por ? ` · ${h(a.excluido_por)}` : ''} — <b>${h(a.motivo || '')}</b></div>` : '';
+const clsExcl = (a) => a.excluido ? ' class="linha-excl"' : '';
 function tabelaSimples(lista, comData = false) {
   // ordem: data, operador, início–fim, lote, produto, processo, cor, tamanho, qtd, observação
   return `<div class="tabela-wrap"><table><thead><tr>${comData ? '<th>Data</th>' : ''}<th>Operador</th><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th>Observação</th></tr></thead>
-    <tbody>${lista.map(a => `<tr>${comData ? `<td>${data(a.data)}</td>` : ''}<td>${h(a.operador)}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
+    <tbody>${lista.map(a => `<tr${clsExcl(a)}>${comData ? `<td>${data(a.data)}</td>` : ''}<td>${h(a.operador)}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
       <td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
-      <td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}</td></tr>`).join('') || `<tr><td colspan="${comData ? 10 : 9}" class="vazio">${comData ? 'Nenhum lançamento no período.' : 'Nenhum lançamento hoje.'}</td></tr>`}</tbody></table></div>`;
+      <td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}${marcaExcl(a)}</td></tr>`).join('') || `<tr><td colspan="${comData ? 10 : 9}" class="vazio">${comData ? 'Nenhum lançamento no período.' : 'Nenhum lançamento hoje.'}</td></tr>`}</tbody></table></div>`;
 }
 
 // ---------------- Lista ----------------
@@ -296,13 +299,13 @@ function tabela(lista, acoes) {
   // mesma ordem do apontamento (data na frente); depois as colunas de meta e eficiência
   return `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Operador</th><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th>
     <th class="n">Qtd</th><th>Observação</th><th class="n">Min</th><th class="n">Meta/h</th><th class="n">Meta</th><th class="n">Efic.</th><th>Origem</th>${acoes ? '<th></th>' : ''}</tr></thead>
-    <tbody>${lista.map(a => `<tr><td>${data(a.data)}</td><td>${h(a.operador)}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
+    <tbody>${lista.map(a => `<tr${clsExcl(a)}><td>${data(a.data)}</td><td>${h(a.operador)}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td>
       <td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao)}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td>
-      <td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}</td>
+      <td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}${marcaExcl(a)}</td>
       <td class="n">${num(a.tempo_apontado)}</td><td class="n">${a.meta ?? ''}</td><td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td>
       <td class="n">${a.eficiencia != null ? chip(num(a.eficiencia * 100, 1) + '%', a.eficiencia >= 1 ? 'ok' : a.eficiencia >= 0.8 ? 'alerta' : 'erro') : ''}</td>
       <td class="peq">${h(a.origem || '')}</td>
-      ${acoes ? `<td><div class="acoes">${tem('supervisor') ? `<button class="btn peq" data-ed="${a.id}">✏️</button><button class="btn peq perigo" data-ex="${a.id}">🗑</button>` : ''}</div></td>` : ''}</tr>`).join('')
+      ${acoes ? `<td><div class="acoes">${tem('supervisor') && !a.excluido ? `<button class="btn peq" data-ed="${a.id}">✏️</button><button class="btn peq perigo" data-ex="${a.id}">🗑</button>` : ''}</div></td>` : ''}</tr>`).join('')
       || `<tr><td colspan="${acoes ? 16 : 15}" class="vazio">Nenhum lançamento.</td></tr>`}</tbody></table></div>`;
 }
 
@@ -310,14 +313,18 @@ async function lista(alvo, el) {
   // login do apontador lê a view só com as colunas apontadas (sem meta, tempo e eficiência)
   const dados = await ler(db.from(soApontador() ? 'v_apontamentos_lancados' : 'v_apontamentos_hora').select('*').gte('data', fData).lte('data', fAte)
     .order('data', { ascending: false }).order('hora', { ascending: false }).limit(3000));
+  const excl = await ler(db.from('v_apontamentos_excluidos').select('*').gte('data', fData).lte('data', fAte).limit(1000));
+  dados.push(...excl);
+  dados.sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.inicio || b.hora || '').localeCompare(String(a.inicio || a.hora || '')));
   const filtrada = dados.filter(a => (!fOper || a.operador === fOper) && (!fProd || a.produto === fProd) && (!fCor || a.cor === fCor)
     && contem(a, ['produto', 'funcao', 'lote', 'cor', 'origem', 'obs'], busca));
-  const tot = filtrada.reduce((s, a) => ({ r: s.r + a.realizado, m: s.m + Number(a.nova_meta || 0) }), { r: 0, m: 0 });
+  const tot = filtrada.filter(a => !a.excluido).reduce((s, a) => ({ r: s.r + a.realizado, m: s.m + Number(a.nova_meta || 0) }), { r: 0, m: 0 });
+  const nEx = filtrada.filter(a => a.excluido).length;
   alvo.innerHTML = `
     <div class="filtros"><label class="campo">De<input type="date" id="fde" value="${fData}"></label><label class="campo">Até<input type="date" id="fate" value="${fAte}"></label>
       ${filtroSel('fop', 'Operador', distintos(dados, 'operador'), fOper)}${filtroSel('fpr', 'Produto', distintos(dados, 'produto'), fProd)}${filtroSel('fco', 'Cor', distintos(dados, 'cor'), fCor)}
       <label class="campo">Buscar<input id="fb" value="${h(busca)}" placeholder="Lote, processo, obs…"></label></div>
-    <p class="muted peq">${num(filtrada.length)} lançamentos · realizado ${num(tot.r)}${soApontador() ? '' : ` · meta ${num(tot.m)}`}</p>
+    <p class="muted peq">${num(filtrada.length - nEx)} lançamentos · realizado ${num(tot.r)}${soApontador() ? '' : ` · meta ${num(tot.m)}`}${nEx ? ` · ${nEx} excluído(s) (não entram na conta)` : ''}</p>
     ${soApontador() ? tabelaSimples(filtrada, true) : tabela(filtrada, true)}`;
   // recarrega só a lista (render(el) sem a rota voltava para a tela de apontamento);
   // a data só é aplicada quando estiver completa, para não atrapalhar a digitação
@@ -337,7 +344,7 @@ async function lista(alvo, el) {
       cor: a.cor_id, tamanho: a.tamanho_id, inicio: a.inicio, fim: a.fim, realizado: a.realizado, obs: a.obs });
   });
   alvo.querySelectorAll('[data-ex]').forEach(b => b.onclick = async () => {
-    const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai do apontador e do indicador. Fica registrado na auditoria.');
+    const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai da produção e da eficiência, mas continua no histórico com a data e o motivo da exclusão. Informe o motivo:');
     if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: b.dataset.ex, p_motivo: motivo })) { toast('Excluído.', 'ok'); lista(alvo, el); }
   });
 }
@@ -474,7 +481,7 @@ async function auditoria(alvo, el) {
       cor: a.cor_id, tamanho: a.tamanho_id, inicio: a.inicio, fim: a.fim, realizado: a.realizado, obs: a.obs });
   });
   alvo.querySelectorAll('[data-ex]').forEach(b => b.onclick = async () => {
-    const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai do apontador e do indicador. Fica registrado na auditoria.');
+    const motivo = await pedirTexto('Excluir lançamento', 'O lançamento sai da produção e da eficiência, mas continua no histórico com a data e o motivo da exclusão. Informe o motivo:');
     if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: b.dataset.ex, p_motivo: motivo })) { toast('Excluído.', 'ok'); auditoria(alvo, el); }
   });
 }
@@ -499,13 +506,22 @@ async function edicaoDia(alvo, el) {
     if (!edOper) { box.innerHTML = '<div class="vazio">Escolha a data e o operador.</div>'; return; }
     box.innerHTML = '<div class="vazio">Carregando…</div>';
     const ls = await ler(db.from('v_apontamentos_lancados').select('*').eq('data', edDia).eq('operador_id', +edOper).order('inicio').order('hora'));
+    const ex = await ler(db.from('v_apontamentos_excluidos').select('*').eq('data', edDia).eq('operador_id', +edOper));
+    ls.push(...ex); ls.sort((a, b) => String(a.inicio || '').localeCompare(String(b.inicio || '')));
     const podeEditar = (a) => sup || !a.importado;
-    box.innerHTML = `<p class="muted peq">${num(ls.length)} lançamento(s) · ${num(ls.reduce((s, a) => s + a.realizado, 0))} peças</p>
+    const vivos = ls.filter(a => !a.excluido);
+    box.innerHTML = `<p class="muted peq">${num(vivos.length)} lançamento(s) · ${num(vivos.reduce((s, a) => s + a.realizado, 0))} peças${ls.length > vivos.length ? ` · ${ls.length - vivos.length} excluído(s)` : ''}</p>
       <div class="tabela-wrap"><table><thead><tr><th>Início–fim</th><th>Lote</th><th>Produto</th><th>Processo</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th>Observação</th><th></th></tr></thead>
-      <tbody>${ls.map(a => `<tr><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
-        <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}</td>
-        <td>${podeEditar(a) ? `<button class="btn peq" data-ed="${a.id}">✏️ Editar</button>` : '<span class="muted peq" title="Importado do AppSheet: só a supervisão altera">AppSheet</span>'}</td></tr>`).join('')
+      <tbody>${ls.map(a => `<tr${clsExcl(a)}><td>${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}</td><td>${h(a.lote || '')}</td><td>${h(a.produto)}</td><td>${h(a.funcao || '')}</td>
+        <td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="peq">${h(a.obs || '')}${marcaExcl(a)}</td>
+        <td>${a.excluido ? '' : podeEditar(a) ? `<div class="acoes"><button class="btn peq" data-ed="${a.id}">✏️ Editar</button><button class="btn peq perigo" data-exc="${a.id}">🗑 Excluir</button></div>` : '<span class="muted peq" title="Importado do AppSheet: só a supervisão altera">AppSheet</span>'}</td></tr>`).join('')
         || '<tr><td colspan="9" class="vazio">Nenhum lançamento deste operador neste dia.</td></tr>'}</tbody></table></div>`;
+    box.querySelectorAll('[data-exc]').forEach(b => b.onclick = async () => {
+      const a = ls.find(x => x.id === b.dataset.exc);
+      const motivo = await pedirTexto(`Excluir lançamento — ${(a.inicio || '').slice(0, 5)} ${a.produto} (${a.realizado} peças)`,
+        'O lançamento sai da produção e da eficiência, mas continua aparecendo no histórico com a data e o motivo da exclusão. Informe o motivo:', { botao: 'Excluir' });
+      if (motivo && await chamar(db, 'excluir_apontamento_hora', { p_id: a.id, p_motivo: motivo })) { toast('Lançamento excluído.', 'ok'); carregar(); }
+    });
     box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
       const a = ls.find(x => x.id === b.dataset.ed);
       lancar(alvo, el, { id: a.id, data: a.data, hora: a.hora, operador: a.operador_id, produto: a.produto_id, funcao: a.processo_id, lote: a.lote,
