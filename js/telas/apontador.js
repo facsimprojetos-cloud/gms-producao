@@ -67,9 +67,10 @@ async function folha(alvo, el) {
   const opt = (lista, atual, vazio = '') => `<option value="">${vazio}</option>` + lista.map(x => `<option value="${x.id}" ${String(x.id) === String(atual ?? '') ? 'selected' : ''}>${h(x.nome)}</option>`).join('');
   const funcsDe = (pid, atual) => {
     const funcs = roteiro.filter(r => r.produto_id === Number(pid)).map(r => ({ id: r.processo_id, nome: (cad.processos.find(p => p.id === r.processo_id) || {}).nome || '?' }));
-    const outras = cad.processos.filter(p => p.ativo !== false && !funcs.some(x => x.id === p.id));
-    return '<option value=""></option>' + (funcs.length ? `<optgroup label="Roteiro do produto">${funcs.map(x => `<option value="${x.id}" ${String(x.id) === String(atual) ? 'selected' : ''}>${h(x.nome)}</option>`).join('')}</optgroup>` : '')
-      + `<optgroup label="Outras funções">${outras.map(x => `<option value="${x.id}" ${String(x.id) === String(atual) ? 'selected' : ''}>${h(x.nome)}</option>`).join('')}</optgroup>`;
+    // produto com roteiro: só os processos cadastrados nele; sem roteiro (ex.: FALTA): todos
+    if (funcs.length) return '<option value=""></option>' + funcs.map(x => `<option value="${x.id}" ${String(x.id) === String(atual) ? 'selected' : ''}>${h(x.nome)}</option>`).join('');
+    const outras = cad.processos.filter(p => p.ativo !== false);
+    return '<option value=""></option>' + outras.map(x => `<option value="${x.id}" ${String(x.id) === String(atual) ? 'selected' : ''}>${h(x.nome)}</option>`).join('');
   };
   const preenchida = (l) => ['inicio', 'fim', 'lote', 'produto', 'funcao', 'qtd'].some(k => String(l[k] ?? '') !== '');
   const linhaHtml = (l, i) => `<tr data-i="${i}" class="${l.ok ? 'fl-ok' : l.erro ? 'fl-erro' : ''}">
@@ -229,10 +230,13 @@ async function lancar(alvo, el, edicao = null) {
   const montarFuncoes = () => {
     const pid = Number(f.elements.produto.value);
     const funcs = roteiro.filter(r => r.produto_id === pid).map(r => ({ ...r, nome: (cad.processos.find(p => p.id === r.processo_id) || {}).nome || '?' }));
-    const outras = cad.processos.filter(p => p.ativo !== false && !funcs.some(x => x.processo_id === p.id));
+    // produto com roteiro: só os processos dele (mais o já gravado, se for uma edição antiga); sem roteiro: todos
+    const atual = cad.processos.find(p => String(p.id) === String(v.funcao ?? ''));
+    const extra = funcs.length && atual && !funcs.some(x => x.processo_id === atual.id) && pid === Number(v.produto) ? [atual] : [];
+    const outras = funcs.length ? extra : cad.processos.filter(p => p.ativo !== false);
     selFunc.innerHTML = '<option value="">Selecione…</option>' +
-      (funcs.length ? `<optgroup label="Roteiro do produto">${funcs.map(x => `<option value="${x.processo_id}" ${String(x.processo_id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(x.nome)}${soApontador() ? '' : x.meta_hora ? ` · ${x.meta_hora}/h` : ' · sem meta'}</option>`).join('')}</optgroup>` : '') +
-      `<optgroup label="Outras funções">${outras.map(p => `<option value="${p.id}" ${String(p.id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(p.nome)}</option>`).join('')}</optgroup>`;
+      funcs.map(x => `<option value="${x.processo_id}" ${String(x.processo_id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(x.nome)}${soApontador() ? '' : x.meta_hora ? ` · ${x.meta_hora}/h` : ' · sem meta'}</option>`).join('') +
+      outras.map(p => `<option value="${p.id}" ${String(p.id) === String(v.funcao ?? '') ? 'selected' : ''}>${h(p.nome)}${funcs.length ? ' (fora do roteiro)' : ''}</option>`).join('');
   };
   const previa = () => {
     const o = Object.fromEntries(new FormData(f));
