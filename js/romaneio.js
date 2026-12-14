@@ -1,6 +1,6 @@
 import { db } from './app.js';
 import { EMPRESA } from './config.js';
-import { h, num, moeda, data, dataHora, ler, imprimirHtml } from './util.js';
+import { h, num, moeda, data, dataHora, ler, imprimirHtml, previaImpressao } from './util.js';
 
 // Imprime o romaneio (A4) de uma remessa, com os aviamentos enviados
 export async function imprimirRomaneio(remessaId) {
@@ -36,7 +36,7 @@ export async function imprimirFolhaFaccao(remessaIds) {
   const ids = Array.isArray(remessaIds) ? remessaIds : [remessaIds];
   const paginas = [];
   for (const id of ids) paginas.push(await folhasDoRomaneio(id));
-  imprimirHtml(paginas.join(''));
+  previaImpressao(paginas.join(''), ids.length > 1 ? `Folha da facção — ${ids.length} romaneios` : 'Folha da facção');
 }
 
 async function folhasDoRomaneio(remessaId) {

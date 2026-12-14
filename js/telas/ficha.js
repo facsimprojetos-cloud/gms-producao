@@ -5,6 +5,7 @@ import { h, num, moeda, chip, modal, chamar, ler, cadastros, toast, msgErro, for
 let produtoId = null;
 let busca = '';
 
+let lpPer = '90';
 export async function render(el) {
   if (produtoId) return detalhe(el);
   const lista = (await ler(db.from('v_custo_produto').select('*').order('produto'))).filter(p => contem(p, ['produto', 'codigo'], busca));
@@ -58,6 +59,10 @@ async function detalhe(el) {
       <tbody>${roteiro.map(r => `<tr><td>${r.sequencia}</td><td>${h(r.processos?.nome)}</td><td class="n">${num(r.tempo_seg)}</td></tr>`).join('') || '<tr><td colspan="3" class="vazio">Sem roteiro.</td></tr>'}</tbody>
       <tfoot><tr class="grupo"><td colspan="2">Total</td><td class="n">${num(custo.tempo_seg)} s</td></tr></tfoot></table></div></div>
 
+    <div class="card" style="margin-top:14px" id="lanc-proc"><div class="linha1"><h2>Lançamentos por processo</h2>
+        <div class="acoes"><select id="lp-per" class="inp" style="width:auto">${[['90', 'Últimos 90 dias'], ['30', 'Últimos 30 dias'], ['365', 'Último ano'], ['tudo', 'Todo o histórico']].map(([v, r]) => `<option value="${v}" ${lpPer === v ? 'selected' : ''}>${r}</option>`).join('')}</select></div></div>
+      <div id="lp-corpo"><div class="vazio">Carregando…</div></div></div>
+
     <div class="card" style="margin-top:14px"><div class="linha1"><h2>Consumo de matéria-prima</h2>${pode ? '<button class="btn peq" id="add-mp">+ Matéria-prima</button>' : ''}</div>
       <div class="tabela-wrap"><table><thead><tr><th>Matéria-prima</th><th>Categoria</th><th>Unid.</th><th class="n">Consumo/peça</th><th class="n">Valor unit.</th><th class="n">Custo</th><th></th></tr></thead>
       <tbody>${ft.map(x => `<tr><td>${h(x.materias_primas.nome)}</td><td>${x.materias_primas.tipo === 'TECIDO' ? chip('Tecido · sai no corte', 'acento') : chip(x.materias_primas.tipo || '', 'info')}</td><td>${h(x.materias_primas.unidade)}</td><td class="n">${num(x.consumo, 3)}</td><td class="n">${moeda(x.materias_primas.valor)}</td>
@@ -70,6 +75,8 @@ async function detalhe(el) {
         <td>${pode ? `<div class="acoes"><button class="btn peq" data-edmed="${m.id}">Editar</button><button class="btn peq perigo" data-delmed="${m.id}">🗑</button></div>` : ''}</td></tr>`).join('') || `<tr><td colspan="${tams.length + 2}" class="vazio">Sem medidas.</td></tr>`}</tbody></table></div></div>`;
 
   const re = () => render(el);
+  el.querySelector('#lp-per').onchange = (e) => { lpPer = e.target.value; lancamentosProcesso(el, roteiro); };
+  lancamentosProcesso(el, roteiro);
   el.querySelector('#voltar').onclick = () => { produtoId = null; render(el); };
   el.querySelector('#imprimir').onclick = () => imprimirFicha(prod, fp, roteiro, ft, medidas, tams, custo);
   el.querySelector('#ed-ficha')?.addEventListener('click', async () => {
@@ -196,4 +203,49 @@ function imprimirFicha(prod, fp, roteiro, ft, medidas, tams, custo) {
       <tfoot><tr><th colspan="4" style="text-align:right">Custo MP</th><th style="text-align:right">${moeda(custo.custo_mp)}</th></tr></tfoot></table>
     ${medidas.length ? `<h3>Medidas (cm)</h3><table><thead><tr><th>Descrição</th>${tams.map(t => `<th>${h(t)}</th>`).join('')}</tr></thead><tbody>${medidas.map(m => `<tr><td>${h(m.descricao)}</td>${tams.map(t => `<td style="text-align:right">${h(m.medidas?.[t] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}
   </div>`);
+}
+
+// ---------------- Lançamentos do apontador por processo e operador (não entra na impressão) ----------------
+const pctF = (v) => v == null ? '—' : num(v * 100, 1) + '%';
+const corF = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro';
+function periodoLp() {
+  if (lpPer === 'tudo') return [null, null];
+  const d = new Date(); d.setDate(d.getDate() - Number(lpPer));
+  return [d.toLocaleDateString('en-CA'), null];
+}
+async function lancamentosProcesso(el, roteiro) {
+  const box = el.querySelector('#lp-corpo'); if (!box) return;
+  box.innerHTML = '<div class="vazio">Carregando…</div>';
+  const [ini, fim] = periodoLp();
+  const { data: ls, error } = await db.rpc('ficha_lancamentos', { p_produto_id: produtoId, p_ini: ini, p_fim: fim });
+  if (error || ls == null) { box.innerHTML = `<div class="vazio">${h(error ? msgErro(error) : 'Sem acesso aos lançamentos.')}</div>`; return; }
+  const ordem = new Map(roteiro.map(r => [r.processo_id, r.sequencia]));
+  const meta = new Map(roteiro.map(r => [r.processo_id, r]));
+  const porProc = new Map(); ls.forEach(x => { if (!porProc.has(x.processo_id)) porProc.set(x.processo_id, []); porProc.get(x.processo_id).push(x); });
+  const procs = [...porProc.entries()].sort((a, b) => (ordem.get(a[0]) ?? 999) - (ordem.get(b[0]) ?? 999) || String(a[1][0].processo).localeCompare(b[1][0].processo, 'pt-BR'));
+  box.innerHTML = procs.length ? `<p class="muted peq">Lançamentos do apontador para este produto, sem a produção fora do expediente. Eficiência = peças ÷ meta do tempo apontado. Clique no operador para ver os lançamentos.</p>
+    <div class="tabela-wrap"><table><thead><tr><th>Processo / operador</th><th class="n">Lançamentos</th><th class="n">Peças</th><th class="n">Minutos</th><th class="n">Peças/hora</th><th class="n">Eficiência média</th><th>Último</th></tr></thead>
+    <tbody>${procs.map(([pid, os]) => { const r = meta.get(pid), tot = (k) => os.reduce((a, o) => a + Number(o[k] || 0), 0);
+      const efP = (() => { const pecas = tot('pecas'), alvo = os.reduce((a, o) => a + (o.eficiencia ? Number(o.pecas) / Number(o.eficiencia) : 0), 0); return alvo ? pecas / alvo : null; })();
+      return `<tr class="grupo"><td>${r ? r.sequencia + '. ' : ''}${h(os[0].processo)} <span class="muted peq">${r ? `tempo ${num(r.tempo_seg)} s · meta ${r.meta_hora ?? (r.tempo_seg ? Math.round(3600 / r.tempo_seg) : '—')}/h` : 'fora do roteiro'}</span></td>
+        <td class="n">${num(tot('lancamentos'))}</td><td class="n">${num(tot('pecas'))}</td><td class="n">${num(tot('minutos'))}</td><td class="n">${tot('minutos') ? num(tot('pecas') / (tot('minutos') / 60), 1) : ''}</td>
+        <td class="n">${chip(pctF(efP), corF(efP))}</td><td></td></tr>
+        ${os.map(o => `<tr class="clic" data-lp="${pid}|${o.operador_id}" data-nome="${h(o.operador)}" data-proc="${h(o.processo)}"><td style="padding-left:22px"><b>${h(o.codigo || '')}</b> ${h(o.operador)}</td>
+          <td class="n">${num(o.lancamentos)}</td><td class="n">${num(o.pecas)}</td><td class="n">${num(o.minutos)}</td><td class="n">${o.pecas_hora != null ? num(o.pecas_hora, 1) : ''}</td>
+          <td class="n">${chip(pctF(o.eficiencia), corF(o.eficiencia))}</td><td class="peq">${o.ultimo ? new Date(o.ultimo + 'T12:00:00').toLocaleDateString('pt-BR') : ''}</td></tr>`).join('')}`; }).join('')}</tbody></table></div>`
+    : '<div class="vazio">Nenhum lançamento deste produto no período.</div>';
+  box.querySelectorAll('[data-lp]').forEach(t => t.onclick = () => { const [pid, oid] = t.dataset.lp.split('|'); verLancamentos(+pid, +oid, t.dataset.nome, t.dataset.proc, ini, fim); });
+}
+async function verLancamentos(procId, opId, nome, proc, ini, fim) {
+  let q = db.from('v_apontamentos_hora').select('*').eq('produto_id', produtoId).eq('processo_id', procId).eq('operador_id', opId).order('data', { ascending: false }).order('inicio').limit(2000);
+  if (ini) q = q.gte('data', ini); if (fim) q = q.lte('data', fim);
+  const ls = await ler(q);
+  const extra = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), i = (a.inicio || '').slice(0, 5); return dw === 0 || dw === 6 || (i && (dw === 5 ? i >= '13:00' : i >= '17:30')); };
+  modal({ titulo: `${nome} — ${proc}`, largo: true,
+    corpo: `<p class="muted peq">${num(ls.length)} lançamento(s) · ${num(ls.reduce((a, x) => a + x.realizado, 0))} peças</p>
+      <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Início–fim</th><th>Lote</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th class="n">Min</th><th class="n">Meta</th><th class="n">Efic.</th><th>Obs.</th></tr></thead>
+      <tbody>${ls.map(a => `<tr${extra(a) ? ' style="opacity:.6"' : ''}><td>${new Date(a.data + 'T12:00:00').toLocaleDateString('pt-BR')}</td><td class="peq">${h((a.inicio || '').slice(0, 5))}–${h((a.fim || '').slice(0, 5))}${extra(a) ? ' ' + chip('fora do expediente', 'alerta') : ''}</td>
+        <td>${h(a.lote || '')}</td><td>${h(a.cor || '')}</td><td>${h(a.tamanho || '')}</td><td class="n forte">${num(a.realizado)}</td><td class="n">${num(a.tempo_apontado)}</td>
+        <td class="n">${a.nova_meta != null ? num(a.nova_meta) : ''}</td><td class="n">${a.eficiencia != null ? chip(pctF(a.eficiencia), corF(a.eficiencia)) : ''}</td><td class="peq">${h(a.obs || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="vazio">Sem lançamentos.</td></tr>'}</tbody></table></div>`,
+    botoes: [{ texto: 'Fechar' }] });
 }

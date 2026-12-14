@@ -1,5 +1,5 @@
 import { db, tem, soApontador } from '../app.js';
-import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto, distintos, filtroSel, contem, msgErro } from '../util.js';
+import { h, num, data, chip, chamar, ler, cadastros, toast, hojeISO, pedirTexto, distintos, filtroSel, contem, msgErro, previaImpressao } from '../util.js';
 
 // Apontador por hora (substitui o APONTADOR GMS do AppSheet).
 // Regras no banco (gms.salvar_apontamento_hora): meta da hora = arredondar(META/HORA × tempo ÷ 60);
@@ -381,13 +381,26 @@ async function mensal(alvo, el) {
   const lista = [...ops.values()].map(o => ({ ...o, mSem: med(o.sem), mCom: med(o.com) })).sort((a, b) => (b.mCom ?? -1) - (a.mCom ?? -1));
   const c = (v) => v == null ? '' : chip(num(v * 100, 1) + '%', v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro');
   alvo.innerHTML = `
-    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label></div>
+    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>
+      <div class="acoes" style="align-self:end"><button class="btn" id="impmes" ${lista.length ? '' : 'disabled'}>🖨 Imprimir relatório mensal</button></div></div>
     <p class="muted peq">Média do dia = soma das faixas ÷ 9,5 h (segunda a quinta) ou ÷ 6 h (sexta). <b>Falta integral conta 0%</b> na média do mês. Produção fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, e fim de semana) não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média só dos dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
     <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
       <td class="n forte">${c(o.mCom)}</td><td class="n">${c(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
       || '<tr><td colspan="7" class="vazio">Sem lançamentos no mês.</td></tr>'}</tbody></table></div>`;
   alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
+  alvo.querySelector('#impmes').onclick = () => {
+    const nomeMes = new Date(mes + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const pc = (v) => v == null ? '—' : num(v * 100, 1) + '%';
+    const geral = (k) => { const v = lista.map(o => o[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Relatório mensal de produção</h1><div>${h(nomeMes)} · ${lista.length} operador(es) · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
+      <div class="rm-kpis"><div><span>Média do mês (falta = 0%)</span><b>${pc(geral('mCom'))}</b></div><div><span>Média só dos dias trabalhados</span><b>${pc(geral('mSem'))}</b></div>
+        <div><span>Faltas no mês</span><b>${num(lista.reduce((a, o) => a + o.faltas, 0))}</b></div><div><span>Quantidade realizada</span><b>${num(lista.reduce((a, o) => a + o.real, 0))}</b></div></div>
+      <table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
+      <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
+        <td class="n"><b>${pc(o.mCom)}</b></td><td class="n">${pc(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')}</tbody></table>
+      <p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9,5 h (segunda a quinta) ou ÷ 6 h (sexta). Falta integral conta 0%. Produção fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, fim de semana) não entra.</p></div>`, `Relatório mensal — ${nomeMes}`);
+  };
 }
 
 function limitesMes(m) {

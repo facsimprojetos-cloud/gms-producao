@@ -242,3 +242,16 @@ export async function baixarXlsx(arquivo, abas) {
   abas.forEach(a => { const ws = XLSX.utils.aoa_to_sheet(a.linhas); if (a.larguras) ws['!cols'] = a.larguras.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, String(a.nome).slice(0, 31)); });
   XLSX.writeFile(wb, arquivo);
 }
+
+// ---------- Pré-visualização antes de imprimir ----------
+export function previaImpressao(html, titulo = 'Visualizar antes de imprimir') {
+  modal({ titulo, largo: true,
+    corpo: `<p class="muted peq">Confira a folha. Se estiver tudo certo, clique em Imprimir.</p><div class="previa-wrap"><div class="previa-papel">${html}</div></div>`,
+    aoAbrir: (m) => {
+      // encaixa a folha A4 na largura da janela
+      const wrap = m.querySelector('.previa-wrap'), papel = m.querySelector('.previa-papel');
+      const ajusta = () => { const esc = Math.min(1, (wrap.clientWidth - 24) / papel.offsetWidth); papel.style.transform = `scale(${esc})`; wrap.style.height = (papel.offsetHeight * esc + 24) + 'px'; };
+      setTimeout(ajusta, 30); papel.querySelectorAll('img').forEach(i => i.addEventListener('load', ajusta));
+    },
+    botoes: [{ texto: 'Fechar' }, { texto: '🖨 Imprimir', classe: 'pri', acao: () => { imprimirHtml(html); } }] });
+}

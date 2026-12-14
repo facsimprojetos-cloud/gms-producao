@@ -11,12 +11,15 @@ export async function render(el) {
   const cad = await cadastros(db);
   // em aberto: carrega tudo, em páginas de 1000 (o Supabase devolve no máximo 1000 por vez)
   let bruta = [];
-  if (aba === 'aberto' || aba === 'rua') {
+  if (aba === 'aberto' || aba === 'rua' || aba === 'final') {
     for (let de = 0; ; de += 1000) {
       const pg = await ler(db.from('v_envios').select('*').eq('interna', false).is('data_retorno', null).order('previsao').order('id').range(de, de + 999));
       bruta = bruta.concat(pg); if (pg.length < 1000) break;
     }
   } else bruta = await ler(db.from('v_envios').select('*').eq('interna', false).not('data_retorno', 'is', null).order('data_retorno', { ascending: false }).limit(800));
+  // Em aberto = costura; Em finalização externa = peças mandadas para uma facção finalizar
+  if (aba === 'aberto') bruta = bruta.filter(x => x.etapa !== 'FINALIZAÇÃO');
+  if (aba === 'final') bruta = bruta.filter(x => x.etapa === 'FINALIZAÇÃO');
   const lista = bruta.map(x => ({ ...x, produto: cad.produtos.find(p => p.id === x.produto_id)?.nome || x.produto }));
   const filtrada = lista.filter(x => (!fFac || String(x.faccao_id) === fFac) && (!fAtraso || x.atraso === fAtraso) && (!fProd || x.produto === fProd)
     && contem(x, ['lote', 'produto', 'cor', 'tamanho', 'faccao'], busca));
@@ -25,6 +28,7 @@ export async function render(el) {
     <div class="cab"><div><h1>3 - Gestão de Facção</h1><p>O que está nas facções externas, retornos (parciais ou totais), ocorrências e prazos. A produção interna fica em Produção.</p></div></div>
     <div class="abas">
       <button data-a="aberto" class="${aba === 'aberto' ? 'ativo' : ''}">Em aberto</button>
+      <button data-a="final" class="${aba === 'final' ? 'ativo' : ''}">Em finalização externa</button>
       <button data-a="retornados" class="${aba === 'retornados' ? 'ativo' : ''}">Retornados</button>
       <button data-a="rua" class="${aba === 'rua' ? 'ativo' : ''}">Peças na rua</button>
     </div>
@@ -79,7 +83,8 @@ export async function render(el) {
         <td class="peq">${data(x.remessa_data)} → ${data(x.previsao)}</td><td>${piorPrazo(es)}</td>
         <td><div class="acoes"><button class="btn peq" data-abrir="${h(k)}">${aberto ? '▾ Fechar' : '▸ Variações'}</button>
           ${pode && abertos.length ? `<button class="btn pri peq" data-retlote="${h(k)}">Retorno do lote</button>` : ''}
-          ${pode && abertos.length ? `<button class="btn peq" data-enclote="${h(k)}">Encerrar lote</button>` : ''}</div></td></tr>
+          ${pode && abertos.length ? `<button class="btn peq" data-enclote="${h(k)}">Encerrar lote</button>` : ''}
+          ${sup && x.etapa !== 'FINALIZAÇÃO' && es.every(e => !e.data_retorno && e.qtd === e.saldo) ? `<button class="btn peq perigo" data-desfaz="${h(k)}" title="Desfaz o envio: o lote volta para Aguardando distribuição">↩ Desfazer envio</button>` : ''}</div></td></tr>
         ${aberto ? `<tr class="var-cab"><th></th><th>Sublote</th><th>Cor</th><th>Tam.</th><th class="n">Enviado</th><th class="n">Retornado</th><th class="n">Saldo</th><th colspan="2">Ocorrência</th><th></th></tr>` + es.map(linhaVar).join('') : ''}`; }).join('')}</tbody></table></div>`; }).join('') || '<div class="vazio">Nada por aqui.</div>';
   const lotesPorChave = new Map(); grupos.forEach(g => g.forEach((es, k) => lotesPorChave.set(k, es)));
   el.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => { const k = b.dataset.abrir; abertosFac.has(k) ? abertosFac.delete(k) : abertosFac.add(k); render(el); });
@@ -88,6 +93,15 @@ export async function render(el) {
     const base = lotesPorChave.get(b.dataset.retlote), lote = loteDe(base[0]);
     const todas = (await ler(db.from('v_envios').select('*').eq('remessa_id', base[0].remessa_id))).filter(e => loteDe(e) === lote);
     retornoLote(todas.length ? todas : base, () => render(el));
+  });
+
+  el.querySelectorAll('[data-desfaz]').forEach(b => b.onclick = async () => {
+    const es = lotesPorChave.get(b.dataset.desfaz), x = es[0];
+    const m = await pedirTexto(`Desfazer envio do lote ${loteDe(x)} — ${x.faccao}`,
+      `O romaneio é apagado e as <b>${num(es.reduce((a, e) => a + e.qtd, 0))}</b> peças voltam para <b>Aguardando distribuição</b>. Só é possível porque ainda não houve nenhum retorno. Informe o motivo:`, { botao: 'Desfazer envio' });
+    if (!m) return;
+    const r = await chamar(db, 'desfazer_envio', { p_remessa_id: x.remessa_id, p_motivo: m });
+    if (r) { toast(`Lote ${r.lotes} voltou para a distribuição (${num(r.qtd)} peças).`, 'ok'); render(el); }
   });
 
   el.querySelectorAll('[data-enclote]').forEach(b => b.onclick = async () => {
@@ -131,7 +145,7 @@ export function formRetorno(e, cad, depois) {
         <label class="campo">Peças boas<input type="number" name="qtd" min="0" value="${e.saldo}" required></label>
         <label class="campo">Consertos (voltam para a facção)<input type="number" name="cons" min="0" value="0"></label>
         <label class="campo">Defeito (a descontar)<input type="number" name="def" min="0" value="0"></label>
-        <label class="campo">Próximo processo<select name="prox">${PROXIMOS.map(k => `<option value="${k}">${DESTINOS[k]}</option>`).join('')}</select></label>
+        ${camposProximo(cad, e)}
         <label class="campo">Data do retorno<input type="date" name="data" value="${hojeISO()}" max="${hojeISO()}"></label>
         <label class="campo">Observação<input name="obs"></label>
       </form>
@@ -141,9 +155,11 @@ export function formRetorno(e, cad, depois) {
       const qtd = +f.qtd.value || 0, cons = +f.cons.value || 0, def = +f.def.value || 0;
       if (qtd + cons + def <= 0) { toast('Informe a quantidade retornada.', 'erro'); return false; }
       if (qtd + cons + def > e.saldo && !confirm(`Voltaram ${qtd + cons + def - e.saldo} peça(s) a mais que o pendente (${e.saldo}). Registrar assim mesmo?`)) return false;
-      if (!await chamar(db, 'registrar_retorno', { p_envio_id: e.id, p_qtd: qtd, p_conserto: cons, p_defeito: def, p_proximo: f.prox.value, p_data: f.data.value || null, p_obs: f.obs.value || null, p_excedente: qtd + cons + def > e.saldo })) return false;
-      toast(`Retorno registrado. ${qtd} peça(s) → ${DESTINOS[f.prox.value]}.`, 'ok'); depois();
-    } }]
+      const px = lerProximo(m); if (!px) return false;
+      if (!await chamar(db, 'registrar_retorno', { p_envio_id: e.id, p_qtd: qtd, p_conserto: cons, p_defeito: def, ...px, p_data: f.data.value || null, p_obs: f.obs.value || null, p_excedente: qtd + cons + def > e.saldo })) return false;
+      toast(`Retorno registrado. ${qtd} peça(s) → ${rotuloProximo(px, cad)}.`, 'ok'); depois();
+    } }],
+    aoAbrir: (m) => ligarProximo(m),
   });
 }
 
@@ -187,10 +203,11 @@ function retornoLote(es, depois) {
           <td class="c peq" data-totcor="${h(cor)}"></td></tr>`).join('')}</tbody></table></div>
       <p class="peq" id="rl-tot" style="margin-top:6px"></p><div id="rl-aviso"></div>
       <div class="grade g3" style="margin-top:10px">
-        <label class="campo">Próximo processo<select id="prox">${PROXIMOS.map(k => `<option value="${k}">${DESTINOS[k]}</option>`).join('')}</select></label>
+        ${camposProximo(null, es[0])}
         <label class="campo">Data do retorno<input type="date" id="dt" value="${hojeISO()}" max="${hojeISO()}"></label>
         <label class="campo">Observação<input id="obs"></label></div>`,
     aoAbrir: (m) => {
+      ligarProximo(m);
       const v = (k, c) => +(m.querySelector(`[data-k="${CSS.escape(k)}"][data-c=${c}]`)?.value) || 0;
       const tot = () => {
         let tb = 0, tc = 0, td = 0;
@@ -227,9 +244,10 @@ function retornoLote(es, depois) {
         return false;
       }
       if (!regs.length) { toast('Nada para registrar.', 'erro'); return false; }
-      const prox = m.querySelector('#prox').value, dt = m.querySelector('#dt').value || null, obs = m.querySelector('#obs').value || null;
+      const px = lerProximo(m); if (!px) return false;
+      const dt = m.querySelector('#dt').value || null, obs = m.querySelector('#obs').value || null;
       let ok = 0;
-      for (const l of regs) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, p_proximo: prox, p_data: dt, p_obs: obs, p_excedente: !!l.exc })) ok++; else break; }
+      for (const l of regs) { if (await chamar(db, 'registrar_retorno', { p_envio_id: l.id, p_qtd: l.b, p_conserto: l.c, p_defeito: l.d, ...px, p_data: dt, p_obs: obs, p_excedente: !!l.exc })) ok++; else break; }
       toast(`Retorno registrado em ${ok} de ${regs.length} variação(ões).`, ok === regs.length ? 'ok' : 'erro'); depois();
     } }] });
 }
@@ -290,4 +308,33 @@ function pecasNaRua(el, lista) {
     try { await baixarXlsx(`pecas-na-rua-${modoRua}-${hojeISO()}.xlsx`, [{ nome: 'Peças na rua', linhas, larguras: [34, 34, 28, 7, 16, ...tams.map(() => 7), 8] }]); }
     catch (e) { toast(e.message, 'erro'); }
   };
+}
+
+// ---------- Próximo processo (com finalização externa: escolhe a facção que vai finalizar) ----------
+let _facs = [];
+cadastros(db).then(c => { _facs = c.faccoes.filter(f => !f.interna && f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')); });
+function camposProximo(cad, e) {
+  const facs = cad ? cad.faccoes.filter(f => !f.interna && f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) : _facs;
+  const ops = [...PROXIMOS.map(k => [k, DESTINOS[k]]), ['FINALIZAÇÃO EXTERNA', 'Finalização externa (facção)']];
+  const prev = new Date(); prev.setDate(prev.getDate() + 7);
+  return `<label class="campo">Próximo processo<select name="prox" data-prox>${ops.map(([k, r]) => `<option value="${k}" ${e?.etapa === 'FINALIZAÇÃO' && k === 'REVISÃO' ? 'selected' : ''}>${h(r)}</option>`).join('')}</select></label>
+    <label class="campo" data-ext hidden>Facção que vai finalizar<select data-facfinal><option value="">Selecione…</option>${facs.map(f => `<option value="${f.id}">${h(f.nome)}</option>`).join('')}</select></label>
+    <label class="campo" data-ext hidden>Previsão de volta da finalização<input type="date" data-prevfinal value="${prev.toLocaleDateString('en-CA')}"></label>`;
+}
+function ligarProximo(m) {
+  const sel = m.querySelector('[data-prox]'); if (!sel) return;
+  const at = () => m.querySelectorAll('[data-ext]').forEach(x => { x.hidden = sel.value !== 'FINALIZAÇÃO EXTERNA'; });
+  sel.addEventListener('change', at); at();
+}
+function lerProximo(m) {
+  const p = m.querySelector('[data-prox]').value;
+  if (p !== 'FINALIZAÇÃO EXTERNA') return { p_proximo: p };
+  const f = m.querySelector('[data-facfinal]').value;
+  if (!f) { toast('Escolha a facção que vai fazer a finalização.', 'erro'); return null; }
+  return { p_proximo: p, p_faccao_final: +f, p_previsao_final: m.querySelector('[data-prevfinal]').value || null };
+}
+function rotuloProximo(px, cad) {
+  if (px.p_proximo !== 'FINALIZAÇÃO EXTERNA') return DESTINOS[px.p_proximo];
+  const f = (cad ? cad.faccoes : _facs).find(x => x.id === px.p_faccao_final);
+  return `finalização externa${f ? ' — ' + f.nome : ''}`;
 }
