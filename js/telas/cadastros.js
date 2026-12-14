@@ -9,10 +9,16 @@ const TABELAS = {
   ], colunas: (x) => [h(x.codigo || ''), h(x.nome), x.valor_faccao != null ? moeda(x.valor_faccao) : '—', x.preco != null ? moeda(x.preco) : '—'],
     cab: ['Código', 'Produto', 'R$ facção (sugestão no fechamento)', 'Preço'] },
   faccoes: { nome: 'Facções', ordem: 'nome', campos: [
-    { k: 'nome', r: 'Nome', req: true }, { k: 'numero', r: 'Nº', tipo: 'number' }, { k: 'telefone', r: 'Telefone' }, { k: 'endereco', r: 'Endereço' },
-    { k: 'maquinas', r: 'Máquinas' }, { k: 'pix', r: 'PIX / dados bancários' }, { k: 'capacidade', r: 'Capacidade (peças)', tipo: 'number' },
+    { k: 'nome', r: 'Nome', req: true }, { k: 'apelido', r: 'Apelido' }, { k: 'numero', r: 'Nº', tipo: 'number' }, { k: 'telefone', r: 'Contato' },
+    { k: 'endereco', r: 'Endereço' }, { k: 'bairro', r: 'Bairro' }, { k: 'maquinas', r: 'Máquinas' },
+    { k: 'status_servico', r: 'Status', tipo: 'select', opcoes: [['', '—'], ['EM SERVIÇO', 'Em serviço'], ['LIVRE', 'Livre']] },
+    { k: 'pix', r: 'PIX' }, { k: 'capacidade', r: 'Capacidade (peças)', tipo: 'number' },
     { k: 'interna', r: 'É a produção interna', tipo: 'bool' },
-  ], colunas: (x) => [x.numero ?? '', h(x.nome), h(x.telefone || ''), h(x.maquinas || ''), h(x.pix || ''), x.interna ? chip('Interna', 'info') : ''], cab: ['Nº', 'Nome', 'Telefone', 'Máquinas', 'PIX', ''] },
+  ], colunas: (x) => [x.numero ?? '', h(x.nome) + (x.apelido ? ` <span class="muted peq">(${h(x.apelido)})</span>` : ''), h(x.bairro || ''), h(x.telefone || ''), h(x.maquinas || ''),
+      x.status_servico ? chip(x.status_servico === 'LIVRE' ? 'Livre' : 'Em serviço', x.status_servico === 'LIVRE' ? 'ok' : 'info') : '', h(x.pix || ''),
+      ...(x._banco !== undefined ? [h(x._banco?.cpf_cnpj || ''), h(x._banco?.banco || ''), h(x._banco?.agencia || ''), h(x._banco?.conta || '')] : []),
+      x.interna ? chip('Interna', 'info') : ''],
+    cab: ['Nº', 'Nome', 'Bairro', 'Contato', 'Máquinas', 'Status', 'PIX', '…banco', ''] },
   cores: { nome: 'Cores', ordem: 'nome', campos: [{ k: 'nome', r: 'Cor', req: true }], colunas: (x) => [h(x.nome)], cab: ['Cor'] },
   tamanhos: { nome: 'Tamanhos', ordem: 'ordem', campos: [{ k: 'nome', r: 'Tamanho', req: true }, { k: 'ordem', r: 'Ordem de exibição', tipo: 'number' }],
     colunas: (x) => [h(x.nome), x.ordem], cab: ['Tamanho', 'Ordem'] },
@@ -41,12 +47,18 @@ export async function render(el, rota) {
   let q = db.from(aba).select('*').order(t.ordem);
   if (!mostrarInativos) q = q.eq('ativo', true);
   const lista = await ler(q);
+  const verBanco = aba === 'faccoes' && tem('financeiro');
+  if (verBanco) {
+    const dados = await ler(db.from('faccao_dados').select('*'));
+    lista.forEach(x => { x._banco = dados.find(d => d.faccao_id === x.id) || null; });
+  }
+  const cab = aba === 'faccoes' ? t.cab.flatMap(c => c === '…banco' ? (verBanco ? ['CPF/CNPJ', 'Banco', 'AG', 'C/C'] : []) : [c]) : t.cab;
   el.innerHTML = `
     <div class="cab"><div><h1>${soOper ? 'Operadores internos' : 'Cadastros'}</h1><p>${admin ? 'Você pode incluir e alterar cadastros.' : 'Consulta (sem permissão de edição).'}</p></div>
       ${admin ? `<button class="btn acento" id="novo">+ Novo</button>` : ''}</div>
     <div class="abas" style="flex-wrap:wrap;${soOper ? 'display:none' : ''}">${Object.entries(TABELAS).map(([k, v]) => `<button data-a="${k}" class="${aba === k ? 'ativo' : ''}">${v.nome}</button>`).join('')}</div>
     <label class="peq"><input type="checkbox" id="inat" ${mostrarInativos ? 'checked' : ''}> mostrar inativos</label>
-    <div class="tabela-wrap" style="margin-top:8px"><table><thead><tr>${t.cab.map(c => `<th>${c}</th>`).join('')}<th>Status</th>${admin ? '<th></th>' : ''}</tr></thead>
+    <div class="tabela-wrap" style="margin-top:8px"><table><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}<th>${aba === 'faccoes' ? 'Ativo/Inativo' : 'Status'}</th>${admin ? '<th></th>' : ''}</tr></thead>
       <tbody>${lista.map(x => `<tr>${t.colunas(x).map(c => `<td>${c}</td>`).join('')}<td>${x.ativo ? chip('Ativo', 'ok') : chip('Inativo', 'erro')}</td>
         ${admin ? `<td><div class="acoes"><button class="btn peq" data-ed="${x.id}">Editar</button>${soOper && !tem('cadastros') ? '' : `<button class="btn peq perigo" data-del="${x.id}">🗑</button>`}</div></td>` : ''}</tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum registro.</td></tr>'}</tbody></table></div>`;
   const re = () => render(el, rota);
@@ -80,6 +92,8 @@ function form(reg, depois) {
   modal({
     titulo: `${reg ? 'Editar' : 'Novo'} — ${t.nome}`,
     corpo: `<form id="fcad" class="grade">${t.campos.map(c => campo(c, reg)).join('')}
+      ${aba === 'faccoes' && tem('financeiro') ? `<h3 style="grid-column:1/-1;margin:8px 0 0">Dados para pagamento <span class="muted peq">(só financeiro e administração veem)</span></h3>
+        ${[['cpf_cnpj', 'CPF/CNPJ'], ['banco', 'Banco'], ['agencia', 'AG'], ['conta', 'C/C']].map(([k, r]) => `<label class="campo">${r}<input name="b_${k}" value="${h(reg?._banco?.[k] ?? '')}"></label>`).join('')}` : ''}
       ${reg ? `<label class="campo"><input type="checkbox" name="ativo" ${reg.ativo ? 'checked' : ''} style="width:auto;min-height:0"> Ativo</label>` : ''}</form>`,
     botoes: [{ texto: 'Cancelar' }, {
       texto: 'Salvar', classe: 'pri', acao: async (m) => {
@@ -96,8 +110,13 @@ function form(reg, depois) {
           const rep = (await ler(db.from('operadores').select('id,nome').eq('codigo', dados.codigo).eq('ativo', true))).filter(x => !reg || x.id !== reg.id);
           if (rep.length) { toast(`O código ${dados.codigo} já é de ${rep.map(x => x.nome).join(', ')}. Use outro código.`, 'erro'); return false; }
         }
-        const { error } = reg ? await db.from(aba).update(dados).eq('id', reg.id) : await db.from(aba).insert(dados);
+        const { data: salvo, error } = reg ? await db.from(aba).update(dados).eq('id', reg.id).select('id') : await db.from(aba).insert(dados).select('id');
         if (error) { toast(msgErro(error), 'erro'); return false; }
+        if (aba === 'faccoes' && tem('financeiro')) {
+          const b = { faccao_id: reg ? reg.id : salvo?.[0]?.id, atualizado_em: new Date().toISOString() };
+          ['cpf_cnpj', 'banco', 'agencia', 'conta'].forEach(k => { b[k] = (d['b_' + k] || '').trim() || null; });
+          if (b.faccao_id) { const { error: e2 } = await db.from('faccao_dados').upsert(b); if (e2) { toast('Facção salva, mas os dados bancários não: ' + msgErro(e2), 'erro'); return false; } }
+        }
         limparCache(); toast('Salvo.', 'ok'); depois();
       }
     }]
