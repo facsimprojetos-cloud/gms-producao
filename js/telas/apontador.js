@@ -28,7 +28,7 @@ export async function render(el, rota) {
       render(el, rota); });
     return abaHist === 'aud' ? auditoria(el.querySelector('#alvo'), el) : lista(el.querySelector('#alvo'), el);
   }
-  if (!['folha', 'hoje', 'edicao', 'indicador', 'mensal'].includes(aba) || (apont && !['folha', 'hoje', 'edicao'].includes(aba))) aba = 'folha';
+  if (!['folha', 'hoje', 'edicao', 'indicador', 'mensal', 'relatorio'].includes(aba) || (apont && !['folha', 'hoje', 'edicao'].includes(aba))) aba = 'folha';
   el.innerHTML = `
     <div class="cab"><div><h1>${apont ? 'Apontamento' : 'Apontador'}</h1><p>Folha de produção diária: escolha a data e o operador e preencha uma linha por apontamento.</p></div></div>
     <div class="abas">
@@ -36,7 +36,8 @@ export async function render(el, rota) {
       <button data-a="hoje" class="${aba === 'hoje' ? 'ativo' : ''}">Lançados hoje</button>
       <button data-a="edicao" class="${aba === 'edicao' ? 'ativo' : ''}">Edição</button>
       ${apont ? '' : `<button data-a="indicador" class="${aba === 'indicador' ? 'ativo' : ''}">Indicador</button>
-      <button data-a="mensal" class="${aba === 'mensal' ? 'ativo' : ''}">Mensal</button>`}
+      <button data-a="mensal" class="${aba === 'mensal' ? 'ativo' : ''}">Mensal</button>
+      <button data-a="relatorio" class="${aba === 'relatorio' ? 'ativo' : ''}">Relatório</button>`}
     </div>
     <div id="alvo"></div>`;
   el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { aba = b.dataset.a; render(el, rota); });
@@ -45,6 +46,7 @@ export async function render(el, rota) {
   if (aba === 'edicao') return edicaoDia(alvo, el);
   if (aba === 'indicador') return indicador(alvo, el);
   if (aba === 'mensal') return mensal(alvo, el);
+  if (aba === 'relatorio') return relatorioPct(alvo, el);
   if (!(apont || tem('producao'))) { alvo.innerHTML = '<div class="card">Lançar apontamento exige o perfil Produção.</div>'; return; }
   return folha(alvo, el);
 }
@@ -363,7 +365,8 @@ async function indicador(alvo, el) {
   const cor = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro';
   const linhasTab = (linhas || []).filter(r => !fOper || r.operador === fOper);
   alvo.innerHTML = `
-    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}</div>
+    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}
+      <div class="acoes" style="align-self:end"><button class="btn" id="impind" ${linhasTab.length ? '' : 'disabled'}>🖨 Imprimir indicador</button></div></div>
     <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador. Falta integral = 0%. Produção fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, e fim de semana) não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f}</th>`).join('')}<th class="n">Média</th></tr></thead>
     <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' ' + chip('falta', 'erro') : ''}</td>
@@ -371,6 +374,15 @@ async function indicador(alvo, el) {
       <td class="n forte">${r.media != null ? num(r.media * 100, 1) + '%' : ''}</td></tr>`).join('') || `<tr><td colspan="${faixas.length + 4}" class="vazio">Sem lançamentos no mês.</td></tr>`}</tbody></table></div>`;
   alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
   alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; render(el); };
+  alvo.querySelector('#impind').onclick = () => {
+    const nomeMes = new Date(mes + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    previaImpressao(`<div class="rel-mensal rel-ind"><div class="rm-topo"><div><h1>Indicador de eficiência por faixa de hora</h1><div>${h(nomeMes)}${fOper ? ' · ' + h(fOper) : ''} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
+      <table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f.replace(':00', 'h').replace(':', 'h')}</th>`).join('')}<th class="n">Média</th></tr></thead>
+      <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' (falta)' : ''}</td>
+        ${faixas.map(f => { const v = r.faixas ? r.faixas[f] : null; return `<td class="n">${v != null ? num(v * 100, 0) + '%' : ''}</td>`; }).join('')}
+        <td class="n"><b>${r.media != null ? num(r.media * 100, 1) + '%' : ''}</b></td></tr>`).join('')}</tbody></table>
+      <p class="rm-nota">Faixa = média das eficiências dos lançamentos da faixa. Média do dia = média das faixas (vazia conta 0), sem as faixas de almoço. Falta integral = 0%. Fora do expediente não entra.</p></div>`, `Indicador — ${nomeMes}`);
+  };
 }
 
 // ---------------- Mensal por operador ----------------
@@ -570,4 +582,46 @@ async function imprimirOperadorMes(nome, ini, fim, dias, resumo) {
         <td class="n">${a.eficiencia != null ? pc(a.eficiencia) : ''}</td><td>${h(a.obs || '')}</td></tr>`).join('')}</tbody></table>` : ''}`; }).join('')}
     <p class="rm-nota">* Fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, fim de semana): aparece na lista, mas não entra na eficiência nem na quantidade realizada. Falta integral conta 0% na média do mês.</p></div>`,
     `Lançamentos — ${nome}`);
+}
+
+// ---------------- Relatório de % por operador (período livre, gráfico de barras, imprimível) ----------------
+let [rDe, rAte] = cicloFechamento(0);
+let rBase = 'com';   // com = falta conta 0% · sem = só dias trabalhados
+async function relatorioPct(alvo, el) {
+  alvo.innerHTML = '<div class="vazio">Carregando…</div>';
+  const ateReal = rAte > hojeISO() ? hojeISO() : rAte;
+  const { data: linhas, error } = await db.rpc('indicador_periodo', { p_ini: rDe, p_fim: ateReal });
+  if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
+  const ops = new Map();
+  (linhas || []).forEach(l => {
+    if (!ops.has(l.operador_id)) ops.set(l.operador_id, { operador: l.operador, codigo: l.codigo, dias: 0, faltas: 0, com: [], sem: [] });
+    const o = ops.get(l.operador_id); if (l.media_t == null) return;
+    if (l.falta) o.faltas++; else o.dias++;
+    o.com.push(Number(l.media_t)); if (!l.falta) o.sem.push(Number(l.media_t));
+  });
+  const med = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const ls = [...ops.values()].map(o => ({ ...o, v: med(rBase === 'com' ? o.com : o.sem) })).filter(o => o.v != null).sort((a, b) => b.v - a.v);
+  const geral = med(ls.map(o => o.v));
+  const max = Math.max(1.2, ...ls.map(o => o.v));
+  const cor = (v) => v >= 1 ? '#16a34a' : v >= 0.8 ? '#f59e0b' : '#dc2626';
+  const grafico = (imp) => `<div class="rp-barras${imp ? ' imp' : ''}">${ls.map(o => `<div class="rp-lin"><span class="rp-nome"><b>${h(o.codigo || '')}</b> ${h(o.operador)}</span>
+      <div class="rp-trilho"><i style="width:${Math.min(100, o.v / max * 100)}%;background:${cor(o.v)}"></i><span class="rp-100" style="left:${100 / max}%"></span></div>
+      <span class="rp-val"><b>${num(o.v * 100, 1)}%</b><small>${o.dias} dia(s)${o.faltas ? ` · ${o.faltas} falta(s)` : ''}</small></span></div>`).join('')}</div>`;
+  const periodo = `${data(rDe)} a ${data(rAte)}`;
+  alvo.innerHTML = `
+    <div class="filtros"><label class="campo">De<input type="date" id="rde" value="${rDe}"></label><label class="campo">Até<input type="date" id="rate" value="${rAte}"></label>
+      <div class="acoes" style="align-self:end"><button class="btn peq" data-rc="0">Fechamento atual</button><button class="btn peq" data-rc="-1">Fechamento anterior</button></div>
+      <label class="campo">Cálculo<select id="rbase"><option value="com" ${rBase === 'com' ? 'selected' : ''}>Falta conta 0%</option><option value="sem" ${rBase === 'sem' ? 'selected' : ''}>Só dias trabalhados</option></select></label>
+      <div class="acoes" style="align-self:end"><button class="btn" id="rimp" ${ls.length ? '' : 'disabled'}>🖨 Imprimir</button></div></div>
+    <div class="card"><h2>Eficiência por operador <span class="muted peq">${periodo} · média geral ${geral == null ? '—' : num(geral * 100, 1) + '%'} · risco escuro = 100%</span></h2>
+      ${ls.length ? grafico(false) : '<div class="vazio">Sem apontamentos no período.</div>'}</div>`;
+  alvo.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { [rDe, rAte] = cicloFechamento(Number(b.dataset.rc)); relatorioPct(alvo, el); });
+  alvo.querySelector('#rbase').onchange = (e) => { rBase = e.target.value; relatorioPct(alvo, el); };
+  let t;
+  const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2020-01-01';
+  alvo.querySelector('#rde').addEventListener('input', (e) => { clearTimeout(t); if (ok(e.target.value)) t = setTimeout(() => { rDe = e.target.value; relatorioPct(alvo, el); }, 800); });
+  alvo.querySelector('#rate').addEventListener('input', (e) => { clearTimeout(t); if (ok(e.target.value)) t = setTimeout(() => { rAte = e.target.value; relatorioPct(alvo, el); }, 800); });
+  alvo.querySelector('#rimp').onclick = () => previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Relatório de eficiência por operador</h1>
+      <div>${periodo} · ${rBase === 'com' ? 'falta conta 0%' : 'só dias trabalhados'} · média geral ${geral == null ? '—' : num(geral * 100, 1) + '%'} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
+    ${grafico(true)}<p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex). Fora do expediente não entra. Risco = 100%.</p></div>`, 'Relatório de eficiência');
 }

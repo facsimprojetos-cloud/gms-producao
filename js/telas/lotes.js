@@ -14,7 +14,7 @@ export async function render(el) {
   const todos = await ler(db.from('v_sublotes').select('*').gt('qtd_saldo', 0).order('criado_em', { ascending: false }).order('tamanho_ordem').order('codigo').limit(1500));
   todos.forEach(s => { s.produto = cad.produtos.find(p => p.id === s.produto_id)?.nome || s.produto; });
   const lista = todos.filter(s => aba === 'envio' ? s.faccao_corte_id : !s.faccao_corte_id);
-  const pode = tem('faccao');
+  const pode = tem('faccao') || tem('corte');   // corte também envia para a facção
   const filtrada = lista.filter(s => contem(s, ['codigo', 'lote', 'produto', 'cor', 'tamanho', 'faccao_corte'], busca));
   for (const id of selecionados.keys()) if (!lista.some(s => s.id === id)) selecionados.delete(id);
   const grupos = new Map(); // por corte: o lote fica fechado numa linha; "Ver variações" abre cor × tamanho
@@ -166,7 +166,7 @@ async function telaEnvio(itens, depois, facPadrao = null) {
 async function renderRemessas(el) {
   const cad = await cadastros(db);
   const rems = await ler(db.from('v_romaneios').select('*').order('data', { ascending: false }).limit(300));
-  const pode = tem('faccao');
+  const pode = tem('faccao') || tem('corte');
   rems.forEach(r => { r.lotes = r.lotes || ''; r.produtos = (r.produto_ids || []).map(id => cad.produtos.find(p => p.id === id)?.nome || '').join(', '); });
   const lista = rems.filter(r => contem(r, ['lotes', 'produtos', 'faccao', 'obs'], busca));
   el.innerHTML = `${cab(pode)}

@@ -418,3 +418,15 @@ table.ef-grade td,table.ef-grade th{padding:4px 5px}
 .rel-mensal .rm-fora td{color:#777}
 tr.linha-excl td{background:#fff5f5}
 .excl-info{margin-top:3px;font-size:.78rem;color:#7f1d1d}
+/* relatório de % por operador */
+.rp-barras{display:flex;flex-direction:column;gap:7px;margin-top:8px}
+.rp-lin{display:grid;grid-template-columns:minmax(150px,260px) 1fr 120px;gap:10px;align-items:center}
+.rp-nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.88rem}
+.rp-trilho{position:relative;height:20px;background:#eef0ef;border-radius:6px}
+.rp-trilho i{position:absolute;inset:0 auto 0 0;border-radius:6px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rp-100{position:absolute;top:-3px;bottom:-3px;width:2px;background:#111827}
+.rp-val{text-align:right;font-size:.9rem}.rp-val small{display:block;font-size:.7rem;color:#6b7280}
+.rp-barras.imp{gap:4px}.rp-barras.imp .rp-lin{grid-template-columns:55mm 1fr 25mm;font-size:10px}.rp-barras.imp .rp-trilho{height:12px}
+.rel-ind table{font-size:9px}.rel-ind th,.rel-ind td{padding:2px 3px}
+@page relind{size:A4 landscape;margin:8mm}
+.rel-ind{page:relind}
