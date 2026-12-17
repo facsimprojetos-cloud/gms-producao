@@ -354,10 +354,8 @@ async function lista(alvo, el) {
 // ---------------- Indicador (aba INDICADOR da planilha) ----------------
 async function indicador(alvo, el) {
   // mesma conta da planilha (gms._indicador): média das faixas com vazio = 0, sem as faixas de almoço do grupo
-  const [ini, fim] = limitesMes(mes);
-  const ate = new Date(fim + 'T12:00:00'); ate.setDate(ate.getDate() - 1);
   const [{ data: linhas, error }, horarios] = await Promise.all([
-    db.rpc('indicador_periodo', { p_ini: ini, p_fim: ate.toLocaleDateString('en-CA') }),
+    db.rpc('indicador_periodo', { p_ini: iDe, p_fim: iAte > hojeISO() ? hojeISO() : iAte }),
     ler(db.from('horarios').select('*').order('ordem')),
   ]);
   if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
@@ -365,17 +363,22 @@ async function indicador(alvo, el) {
   const cor = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro';
   const linhasTab = (linhas || []).filter(r => !fOper || r.operador === fOper);
   alvo.innerHTML = `
-    <div class="filtros"><label class="campo">Mês<input type="month" id="fmes" value="${mes}"></label>${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}
+    <div class="filtros"><label class="campo">De<input type="date" id="ide" value="${iDe}"></label><label class="campo">Até<input type="date" id="iate" value="${iAte}"></label>
+      <div class="acoes" style="align-self:end"><button class="btn peq" data-ic="0">Fechamento atual</button><button class="btn peq" data-ic="-1">Fechamento anterior</button></div>
+      ${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}
       <div class="acoes" style="align-self:end"><button class="btn" id="impind" ${linhasTab.length ? '' : 'disabled'}>🖨 Imprimir indicador</button></div></div>
     <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador. Falta integral = 0%. Produção fora do expediente (depois das 17h30 de seg a qui, depois das 13h na sexta, e fim de semana) não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f}</th>`).join('')}<th class="n">Média</th></tr></thead>
     <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' ' + chip('falta', 'erro') : ''}</td>
       ${faixas.map(f => { const v = r.faixas ? r.faixas[f] : null; return `<td class="n">${v != null ? `<span class="chip ${cor(v)}">${num(v * 100, 0)}%</span>` : ''}</td>`; }).join('')}
-      <td class="n forte">${r.media != null ? num(r.media * 100, 1) + '%' : ''}</td></tr>`).join('') || `<tr><td colspan="${faixas.length + 4}" class="vazio">Sem lançamentos no mês.</td></tr>`}</tbody></table></div>`;
-  alvo.querySelector('#fmes').onchange = (e) => { mes = e.target.value; render(el); };
+      <td class="n forte">${r.media != null ? num(r.media * 100, 1) + '%' : ''}</td></tr>`).join('') || `<tr><td colspan="${faixas.length + 4}" class="vazio">Sem lançamentos no período.</td></tr>`}</tbody></table></div>`;
+  alvo.querySelectorAll('[data-ic]').forEach(b => b.onclick = () => { [iDe, iAte] = cicloFechamento(Number(b.dataset.ic)); render(el); });
+  let ti; const okI = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2020-01-01';
+  alvo.querySelector('#ide').addEventListener('input', (e) => { clearTimeout(ti); if (okI(e.target.value)) ti = setTimeout(() => { iDe = e.target.value; render(el); }, 800); });
+  alvo.querySelector('#iate').addEventListener('input', (e) => { clearTimeout(ti); if (okI(e.target.value)) ti = setTimeout(() => { iAte = e.target.value; render(el); }, 800); });
   alvo.querySelector('#fop').onchange = (e) => { fOper = e.target.value; render(el); };
   alvo.querySelector('#impind').onclick = () => {
-    const nomeMes = new Date(mes + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const nomeMes = `período de ${data(iDe)} a ${data(iAte)}`;
     previaImpressao(`<div class="rel-mensal rel-ind"><div class="rm-topo"><div><h1>Indicador de eficiência por faixa de hora</h1><div>${h(nomeMes)}${fOper ? ' · ' + h(fOper) : ''} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
       <table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f.replace(':00', 'h').replace(':', 'h')}</th>`).join('')}<th class="n">Média</th></tr></thead>
       <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' (falta)' : ''}</td>
@@ -625,3 +628,6 @@ async function relatorioPct(alvo, el) {
       <div>${periodo} · ${rBase === 'com' ? 'falta conta 0%' : 'só dias trabalhados'} · média geral ${geral == null ? '—' : num(geral * 100, 1) + '%'} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
     ${grafico(true)}<p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9,5 h (seg–qui) ou ÷ 6 h (sex). Fora do expediente não entra. Risco = 100%.</p></div>`, 'Relatório de eficiência');
 }
+
+// período do Indicador (precisa ficar depois de cicloFechamento/isoD)
+let [iDe, iAte] = cicloFechamento(0);
