@@ -64,8 +64,7 @@ async function folha(alvo, el) {
   const cores = cad.cores.filter(c => c.ativo !== false), tams = cad.tamanhos.filter(t => t.ativo !== false);
   if (!folhaEstado) folhaEstado = { data: hojeISO(), operador: '', linhas: Array.from({ length: 8 }, () => linhaVazia()) };
   const E = folhaEstado;
-  const faixas = horarios.map(x => x.hora.slice(0, 5));
-  const faixaDe = (ini) => faixas.filter(f => f <= ini).pop() || faixas[0];   // faixa da hora = última faixa que começa até o início
+  const faixaDe = (ini) => { const faixas = faixasVig(horarios, E.data); return faixas.filter(f => f <= ini).pop() || faixas[0]; };   // faixa da hora = última faixa que começa até o início
   const opt = (lista, atual, vazio = '') => `<option value="">${vazio}</option>` + lista.map(x => `<option value="${x.id}" ${String(x.id) === String(atual ?? '') ? 'selected' : ''}>${h(x.nome)}</option>`).join('');
   const funcsDe = (pid, atual) => {
     const funcs = roteiro.filter(r => r.produto_id === Number(pid)).map(r => ({ id: r.processo_id, nome: (cad.processos.find(p => p.id === r.processo_id) || {}).nome || '?' }));
@@ -193,6 +192,7 @@ async function dadosLancamento() {
 }
 
 function faixaAtual(horarios) {
+  horarios = horarios.filter(x => faixasVig([x], hojeISO()).length);
   const agora = new Date().toTimeString().slice(0, 5);
   const f = horarios.find(x => x.hora.slice(0, 5) >= agora) || horarios[horarios.length - 1];
   return f ? f.hora.slice(0, 5) : '';
@@ -211,7 +211,7 @@ async function lancar(alvo, el, edicao = null) {
       ${edicao ? `<div class="aviso-box">${edicao.id ? 'Alterando um lançamento.' : 'Incluindo um lançamento que ficou faltando neste dia.'}</div>` : ''}
       <form id="fa" class="grade g2">
         <label class="campo">Data<input type="date" name="data" value="${h(v.data)}" required></label>
-        <label class="campo">Hora (faixa)<select name="hora" required>${horarios.map(x => `<option ${x.hora.slice(0, 5) === String(v.hora || '').slice(0, 5) ? 'selected' : ''}>${x.hora.slice(0, 5)}</option>`).join('')}</select></label>
+        <label class="campo">Hora (faixa)<select name="hora" required>${horarios.filter(x => faixasVig([x], v.data).length || x.hora.slice(0, 5) === String(v.hora || '').slice(0, 5)).map(x => `<option ${x.hora.slice(0, 5) === String(v.hora || '').slice(0, 5) ? 'selected' : ''}>${x.hora.slice(0, 5)}</option>`).join('')}</select></label>
         <label class="campo">Operador<select name="operador" required>${opt(cad.operadores.filter(o => o.ativo || String(o.id) === String(v.operador)), v.operador)}</select></label>
         <label class="campo">Produto<select name="produto" required>${opt(produtos, v.produto)}</select></label>
         <label class="campo">Função<select name="funcao" required></select></label>
@@ -262,7 +262,7 @@ async function lancar(alvo, el, edicao = null) {
   f.oninput = previa; previa();
   // a faixa de hora acompanha o horário de início (última faixa que começa até o início)
   f.elements.inicio.addEventListener('change', () => { const ini = f.elements.inicio.value; if (!ini) return;
-    const fx = horarios.map(x => x.hora.slice(0, 5)).filter(x => x <= ini).pop(); if (fx) f.elements.hora.value = fx; });
+    const fx = faixasVig(horarios, f.elements.data.value || hojeISO()).filter(x => x <= ini).pop(); if (fx) f.elements.hora.value = fx; });
   alvo.querySelector('#cancelar')?.addEventListener('click', () => edicao && edicao._voltar ? edicao._voltar() : render(el, { hash: '#/apontamentos' }));
   alvo.querySelector('#salvar').onclick = async () => {
     if (!f.reportValidity()) return;
@@ -359,7 +359,7 @@ async function indicador(alvo, el) {
     ler(db.from('horarios').select('*').order('ordem')),
   ]);
   if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
-  const faixas = horarios.map(x => x.hora.slice(0, 5));
+  const faixas = faixasVig(horarios, iDe, iAte > hojeISO() ? hojeISO() : iAte);
   const cor = (v) => v == null ? '' : v >= 1 ? 'ok' : v >= 0.8 ? 'alerta' : 'erro';
   const linhasTab = (linhas || []).filter(r => !fOper || r.operador === fOper);
   alvo.innerHTML = `
@@ -367,7 +367,7 @@ async function indicador(alvo, el) {
       <div class="acoes" style="align-self:end"><button class="btn peq" data-ic="0">Fechamento atual</button><button class="btn peq" data-ic="-1">Fechamento anterior</button></div>
       ${filtroSel('fop', 'Operador', distintos(linhas || [], 'operador'), fOper)}
       <div class="acoes" style="align-self:end"><button class="btn" id="impind" ${linhasTab.length ? '' : 'disabled'}>🖨 Imprimir indicador</button></div></div>
-    <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador. Falta integral = 0%. Produção fora do expediente (depois das 17h04 de seg a qui (17h30 até 15/12), depois das 13h na sexta, e fim de semana) não entra.</p>
+    <p class="muted peq">Eficiência de cada faixa = média dos lançamentos da faixa. Média do dia = média das faixas (faixa sem lançamento conta 0), sem as faixas de almoço do grupo do operador. Falta integral = 0%. Produção fora do expediente não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Cód.</th><th>Operador</th>${faixas.map(f => `<th class="n">${f}</th>`).join('')}<th class="n">Média</th></tr></thead>
     <tbody>${linhasTab.map(r => `<tr><td>${data(r.data)}</td><td>${h(r.codigo || '')}</td><td>${h(r.operador)}${r.falta ? ' ' + chip('falta', 'erro') : ''}</td>
       ${faixas.map(f => { const v = r.faixas ? r.faixas[f] : null; return `<td class="n">${v != null ? `<span class="chip ${cor(v)}">${num(v * 100, 0)}%</span>` : ''}</td>`; }).join('')}
@@ -398,7 +398,7 @@ function cicloFechamento(desloc = 0) {
 }
 let [mDe, mAte] = cicloFechamento(0);
 async function mensal(alvo, el) {
-  // RELATÓRIO MENSAL da planilha: média do dia = soma das faixas ÷ 9h04 (seg–qui; 9,5 até 15/12) ou ÷ 6 (sex); média do período = média desses dias
+  // RELATÓRIO MENSAL da planilha: média do dia = soma das faixas ÷ 9 (seg–qui; 9,5 até 15/12) ou ÷ 6 (sex); média do período = média desses dias
   const ini = mDe, ate = new Date((mAte > hojeISO() ? hojeISO() : mAte) + 'T12:00:00');
   const { data: linhas, error } = await db.rpc('indicador_periodo', { p_ini: ini, p_fim: ate.toLocaleDateString('en-CA') });
   if (error) { alvo.innerHTML = `<div class="vazio">${h(msgErro(error))}</div>`; return; }
@@ -419,7 +419,7 @@ async function mensal(alvo, el) {
       <div class="acoes" style="align-self:end"><button class="btn" id="impmes" ${lista.length ? '' : 'disabled'}>🖨 Imprimir relatório mensal</button></div>
       <label class="campo">Lançamentos do operador<select id="opimp"><option value="">Escolha o operador…</option>${lista.slice().sort((a, b) => a.operador.localeCompare(b.operador, 'pt-BR')).map(o => `<option value="${h(o.operador)}">${h((o.codigo ? o.codigo + ' — ' : '') + o.operador)}</option>`).join('')}</select></label>
       <div class="acoes" style="align-self:end"><button class="btn" id="impop" disabled>🖨 Imprimir lançamentos</button></div></div>
-    <p class="muted peq">Média do dia = soma das faixas ÷ 9h04 (segunda a quinta; 9,5 h até 15/12) ou ÷ 6 h (sexta). <b>Falta integral conta 0%</b> na média do mês. Produção fora do expediente (depois das 17h04 de seg a qui (17h30 até 15/12), depois das 13h na sexta, e fim de semana) não entra.</p>
+    <p class="muted peq">Média do dia = soma das faixas ÷ 9 h (segunda a quinta; 9,5 h até 15/12) ou ÷ 6 h (sexta). <b>Falta integral conta 0%</b> na média do mês. Produção fora do expediente não entra.</p>
     <div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média só dos dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
     <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
       <td class="n forte">${c(o.mCom)}</td><td class="n">${c(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')
@@ -442,7 +442,7 @@ async function mensal(alvo, el) {
       <table><thead><tr><th>Cód.</th><th>Operador</th><th class="n">Dias trabalhados</th><th class="n">Faltas</th><th class="n">Média (falta = 0%)</th><th class="n">Média dias trabalhados</th><th class="n">Qtd realizada</th></tr></thead>
       <tbody>${lista.map(o => `<tr><td>${h(o.codigo || '')}</td><td>${h(o.operador)}</td><td class="n">${o.dias}</td><td class="n">${o.faltas || ''}</td>
         <td class="n"><b>${pc(o.mCom)}</b></td><td class="n">${pc(o.mSem)}</td><td class="n">${num(o.real)}</td></tr>`).join('')}</tbody></table>
-      <p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9h04 (segunda a quinta; 9,5 h até 15/12) ou ÷ 6 h (sexta). Falta integral conta 0%. Produção fora do expediente (depois das 17h04 de seg a qui (17h30 até 15/12), depois das 13h na sexta, fim de semana) não entra.</p></div>`, `Relatório mensal — ${nomeMes}`);
+      <p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9 h (segunda a quinta; 9,5 h até 15/12) ou ÷ 6 h (sexta). Falta integral conta 0%. Produção fora do expediente não entra.</p></div>`, `Relatório mensal — ${nomeMes}`);
   };
 }
 
@@ -626,8 +626,11 @@ async function relatorioPct(alvo, el) {
   alvo.querySelector('#rate').addEventListener('input', (e) => { clearTimeout(t); if (ok(e.target.value)) t = setTimeout(() => { rAte = e.target.value; relatorioPct(alvo, el); }, 800); });
   alvo.querySelector('#rimp').onclick = () => previaImpressao(`<div class="rel-mensal"><div class="rm-topo"><div><h1>Relatório de eficiência por operador</h1>
       <div>${periodo} · ${rBase === 'com' ? 'falta conta 0%' : 'só dias trabalhados'} · média geral ${geral == null ? '—' : num(geral * 100, 1) + '%'} · emitido em ${data(hojeISO())}</div></div><img src="img/logo-gms-pb.png"></div>
-    ${grafico(true)}<p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9h04 (seg–qui; 9,5 h até 15/12) ou ÷ 6 h (sex). Fora do expediente não entra. Risco = 100%.</p></div>`, 'Relatório de eficiência');
+    ${grafico(true)}<p class="rm-nota">Eficiência do dia = soma das faixas de hora ÷ 9 h (seg–qui; 9,5 h até 15/12) ou ÷ 6 h (sex). Fora do expediente não entra. Risco = 100%.</p></div>`, 'Relatório de eficiência');
 }
 
 // período do Indicador (precisa ficar depois de cicloFechamento/isoD)
 let [iDe, iAte] = cicloFechamento(0);
+
+// faixas de hora vigentes num período (a partir de 16/12/2026 são horas inteiras)
+const faixasVig = (hs, ini, fim = ini) => hs.filter(x => (!x.desde || (fim || '9999') >= x.desde) && (!x.ate || (ini || '0000') <= x.ate)).map(x => x.hora.slice(0, 5));

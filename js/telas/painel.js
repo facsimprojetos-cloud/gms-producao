@@ -149,9 +149,9 @@ async function eficienciaOperadores(alvo) {
   const [{ data: dia }, { data: per }, horarios] = await Promise.all([
     db.rpc('indicador_periodo', { p_ini: hoje, p_fim: hoje }),
     db.rpc('indicador_periodo', { p_ini: de, p_fim: ate }),
-    ler(db.from('horarios').select('hora').order('ordem')),
+    ler(db.from('horarios').select('hora, desde, ate').order('ordem')),
   ]);
-  const fx = horarios.map(x => x.hora.slice(0, 5));
+  const fx = faixasVig(horarios, hoje);
   const rot = (o) => `<b>${h(o.codigo || '—')}</b> <span class="muted">${h(o.operador)}</span>`;
   // HOJE: grade por faixa de hora
   const ds = (dia || []).slice().sort((a, b) => (b.media ?? -1) - (a.media ?? -1));
@@ -160,7 +160,7 @@ async function eficienciaOperadores(alvo) {
     <tbody>${ds.map(o => `<tr class="clic" data-op="${o.operador_id}" data-de="${hoje}" data-ate="${hoje}" data-nome="${h(o.operador)}"><td>${rot(o)}${o.falta ? ' ' + chip('falta', 'erro') : ''}</td>
       ${fx.map(f => { const v = o.faixas ? o.faixas[f] : null; return `<td class="n">${v == null ? '<span class="muted">–</span>' : `<span class="chip ${corEf(v)}">${num(v * 100, 0)}%</span>`}</td>`; }).join('')}
       <td class="n">${chip(pct(o.media), corEf(o.media))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Ainda não há apontamentos hoje.</div>'}`;
-  // PERÍODO: ranking como na TV (média sem falta = soma das faixas ÷ 9h04 seg–qui (9,5 h até 15/12) / 6 h sex)
+  // PERÍODO: ranking como na TV (média sem falta = soma das faixas ÷ 9 h seg–qui (9,5 h até 15/12) / 6 h sex)
   const ops = new Map();
   (per || []).forEach(l => {
     if (!ops.has(l.operador_id)) ops.set(l.operador_id, { id: l.operador_id, operador: l.operador, codigo: l.codigo, dias: 0, faltas: 0, vals: [], real: 0 });
@@ -177,7 +177,7 @@ async function eficienciaOperadores(alvo) {
         <span class="pg-nome">${rot(o)}</span>
         <div class="pg-trilho" style="position:relative"><div class="pg-fill ef-${corEf(o.media)}" style="width:${(o.media || 0) / max * 100}%"></div><span class="ef-meta" style="left:${100 / max}%"></span></div>
         <b>${pct(o.media)}</b><span class="peq muted pg-ext">${o.dias} dia(s)${o.faltas ? ` · <span style="color:#b91c1c">${o.faltas} falta(s)</span>` : ''}</span></div>`).join('')}</div>
-      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9h04 (seg–qui; 9,5 h até 15/12) ou ÷ 6 h (sex), falta integral conta 0%; produção fora do expediente (depois das 17h04 seg–qui (17h30 até 15/12), depois das 13h na sexta, fim de semana) não entra — mesma conta da TV.</p>`
+      <p class="peq muted">Risco escuro na barra = 100%. Média = soma das faixas do dia ÷ 9 h (seg–qui; 9,5 h até 15/12) ou ÷ 6 h (sex), falta integral conta 0%; produção fora do expediente (depois das 17h04 seg–qui (17h30 até 15/12), depois das 13h na sexta, fim de semana) não entra — mesma conta da TV.</p>`
       : '<div class="vazio">Sem apontamentos no período.</div>'}`;
   alvo.querySelectorAll('[data-op]').forEach(x => x.onclick = () => lancamentosOperador(x.dataset.op, x.dataset.nome, x.dataset.de, x.dataset.ate));
 }
@@ -218,3 +218,6 @@ function foraExpediente(f) {
       <tbody>${f.por_operador.map(o => `<tr class="clic" data-op="${o.id}" data-de="${de}" data-ate="${ate}" data-nome="${h(o.op)}"><td><b>${h(o.codigo || '')}</b> ${h(o.op)}</td><td class="n">${o.dias}</td><td class="n">${num(o.horas, 1)}</td><td class="n">${num(o.pecas)}</td>
         <td class="n">${o.ef == null ? '' : chip(pct(o.ef), cor(o.ef))}</td></tr>`).join('')}</tbody></table></div></div></div>` : '<div class="vazio">Nenhum lançamento fora do expediente no período.</div>'}</div>`;
 }
+
+// faixas de hora vigentes num período (a partir de 16/12/2026 são horas inteiras)
+const faixasVig = (hs, ini, fim = ini) => hs.filter(x => (!x.desde || (fim || '9999') >= x.desde) && (!x.ate || (ini || '0000') <= x.ate)).map(x => x.hora.slice(0, 5));
