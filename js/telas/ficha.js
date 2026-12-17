@@ -240,7 +240,7 @@ async function verLancamentos(procId, opId, nome, proc, ini, fim) {
   let q = db.from('v_apontamentos_hora').select('*').eq('produto_id', produtoId).eq('processo_id', procId).eq('operador_id', opId).order('data', { ascending: false }).order('inicio').limit(2000);
   if (ini) q = q.gte('data', ini); if (fim) q = q.lte('data', fim);
   const ls = await ler(q);
-  const extra = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), i = (a.inicio || '').slice(0, 5); return dw === 0 || dw === 6 || (i && (dw === 5 ? i >= '13:00' : i >= '17:30')); };
+  const extra = (a) => { const dw = new Date(a.data + 'T12:00:00').getDay(), i = (a.inicio || '').slice(0, 5); return dw === 0 || dw === 6 || (i && (dw === 5 ? i >= '13:00' : i >= (a.data >= '2026-12-16' ? '17:04' : '17:30'))); };
   modal({ titulo: `${nome} — ${proc}`, largo: true,
     corpo: `<p class="muted peq">${num(ls.length)} lançamento(s) · ${num(ls.reduce((a, x) => a + x.realizado, 0))} peças</p>
       <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Início–fim</th><th>Lote</th><th>Cor</th><th>Tam.</th><th class="n">Qtd</th><th class="n">Min</th><th class="n">Meta</th><th class="n">Efic.</th><th>Obs.</th></tr></thead>
